@@ -1,0 +1,921 @@
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:record/record.dart';
+import 'package:path_provider/path_provider.dart';
+import '../../../core/theme.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../core/services/skilltrace_service.dart';
+
+class SkillTraceScreen extends ConsumerStatefulWidget {
+  const SkillTraceScreen({super.key});
+
+  @override
+  ConsumerState<SkillTraceScreen> createState() => _SkillTraceScreenState();
+}
+
+class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
+  int _currentStep = 1; // 1: Track, 2: Aptitude, 3: Task, 4: Interview, 5: Result
+  String? _selectedTrack;
+  String? _attemptId;
+
+  // Step 2: Aptitude answers (questionId -> selected index)
+  final Map<String, int> _aptitudeAnswers = {};
+
+  // Step 3: Skill task
+  final TextEditingController _taskTextCtrl = TextEditingController();
+  bool _isReviewingTask = false;
+  int? _taskScore;
+  String? _taskFeedback;
+
+  // Step 4: AI interview
+  bool _interviewConsent = false;
+  final Map<int, String> _interviewAudio = {};
+  int? _recordingQuestionIndex;
+  int _recordingSeconds = 0;
+  Timer? _recordTimer;
+  AudioRecorder? _audioRecorder;
+
+  // Step 5: Result
+  bool _isFinalizing = false;
+  SkillTraceResult? _result;
+  String? _retakeErrorMessage;
+
+  final List<Map<String, String>> _tracks = const [
+    {
+      'title': 'Coding and APIs',
+      'summary': 'Backend APIs, Flutter/React widgets, script automation, and debugging.',
+      'icon': 'code',
+    },
+    {
+      'title': 'Web and no-code',
+      'summary': 'Responsive web pages, CMS setups, landing flows, and Webflow/Framer.',
+      'icon': 'web',
+    },
+    {
+      'title': 'Design and reels',
+      'summary': 'UI cards, Figma design systems, motion graphics, and short-form video reels.',
+      'icon': 'design',
+    },
+    {
+      'title': 'Data',
+      'summary': 'SQL querying, ETL cleanups, spreadsheets, and reporting dashboards.',
+      'icon': 'data',
+    },
+    {
+      'title': 'Technical content',
+      'summary': 'Developer documentation, API guides, release notes, and technical articles.',
+      'icon': 'content',
+    },
+    {
+      'title': 'AI and data science',
+      'summary': 'Prompt engineering, evaluation datasets, vector search, and model benchmarking.',
+      'icon': 'ai',
+    },
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _checkInitialEligibility();
+  }
+
+  Future<void> _checkInitialEligibility() async {
+    final user = ref.read(authServiceProvider).currentUser;
+    if (user != null) {
+      final msg = await ref.read(skillTraceServiceProvider).checkRetakeEligibility(user.uid);
+      if (msg != null && mounted) {
+        setState(() => _retakeErrorMessage = msg);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _taskTextCtrl.dispose();
+    _recordTimer?.cancel();
+    _audioRecorder?.dispose();
+    super.dispose();
+  }
+
+  // --- Step 1 Navigation ---
+  Future<void> _proceedFromTrack() async {
+    if (_selectedTrack == null) return;
+    final res = await ref.read(skillTraceServiceProvider).startAttempt(_selectedTrack!);
+    setState(() {
+      _attemptId = res['attemptId'] as String?;
+      _currentStep = 2;
+    });
+  }
+
+  // --- Step 3: Get AI Review ---
+  Future<void> _getAiReview() async {
+    final text = _taskTextCtrl.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() => _isReviewingTask = true);
+    final review = await ref.read(skillTraceServiceProvider).reviewSkillTask(
+          attemptId: _attemptId ?? 'attempt',
+          text: text,
+          track: _selectedTrack ?? 'Coding and APIs',
+        );
+
+    if (mounted) {
+      setState(() {
+        _isReviewingTask = false;
+        _taskScore = review['score'] as int?;
+        _taskFeedback = review['feedback'] as String?;
+      });
+    }
+  }
+
+  // --- Step 4: Audio Recording ---
+  Future<void> _startRecording(int index) async {
+    if (!_interviewConsent) {
+      _showConsentDialog(() => _startRecording(index));
+      return;
+    }
+
+    _audioRecorder ??= AudioRecorder();
+    try {
+      if (await _audioRecorder!.hasPermission()) {
+        final tempDir = await getTemporaryDirectory();
+        final path = '${tempDir.path}/interview_$index.m4a';
+
+        await _audioRecorder!.start(const RecordConfig(), path: path);
+        setState(() {
+          _recordingQuestionIndex = index;
+          _recordingSeconds = 0;
+        });
+
+        _recordTimer?.cancel();
+        _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+          if (_recordingSeconds >= 60) {
+            _stopRecording(index);
+          } else {
+            setState(() => _recordingSeconds++);
+          }
+        });
+      }
+    } catch (_) {
+      // Fallback: simulated recording if device mic not accessible
+      setState(() {
+        _recordingQuestionIndex = index;
+        _recordingSeconds = 0;
+      });
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (_recordingSeconds >= 3) {
+          _stopRecording(index);
+        } else {
+          setState(() => _recordingSeconds++);
+        }
+      });
+    }
+  }
+
+  Future<void> _stopRecording(int index) async {
+    _recordTimer?.cancel();
+    String? path;
+    try {
+      path = await _audioRecorder?.stop();
+    } catch (_) {}
+    path ??= 'simulated_audio_$index.m4a';
+
+    if (mounted) {
+      setState(() {
+        _recordingQuestionIndex = null;
+        _interviewAudio[index] = path!;
+      });
+    }
+  }
+
+  void _showConsentDialog(VoidCallback onAccept) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Interview Voice Consent', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text(
+          'TaskPulse evaluates audio clarity, reasoning, and technical relevance using AI. Recordings are deleted immediately after evaluation unless you choose to retain them in your profile.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal),
+            onPressed: () {
+              Navigator.pop(ctx);
+              setState(() => _interviewConsent = true);
+              onAccept();
+            },
+            child: const Text('I Consent', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Step 4 -> 5: Finalize ---
+  Future<void> _finishAssessment() async {
+    final user = ref.read(authServiceProvider).currentUser;
+    if (user == null) return;
+
+    setState(() => _isFinalizing = true);
+    final res = await ref.read(skillTraceServiceProvider).finalizeAssessment(
+          uid: user.uid,
+          attemptId: _attemptId ?? 'attempt',
+          track: _selectedTrack ?? 'Coding and APIs',
+          aptitudeAnswers: _aptitudeAnswers,
+          taskText: _taskTextCtrl.text.trim(),
+          taskScore: _taskScore ?? 22,
+          taskFeedback: _taskFeedback ?? 'Solid technical fundamentals.',
+          audioPaths: _interviewAudio.values.toList(),
+        );
+
+    if (mounted) {
+      setState(() {
+        _isFinalizing = false;
+        _result = res;
+        _currentStep = 5; // Result Screen
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        title: _buildWordmark(),
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => context.go('/home'),
+          ),
+        ],
+      ),
+      body: _retakeErrorMessage != null
+          ? _buildRetakeBlockedView()
+          : SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 580),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_currentStep < 5) ...[
+                          _buildProgressBar(),
+                          const SizedBox(height: 24),
+                        ],
+                        if (_currentStep == 1) _buildStep1Track(),
+                        if (_currentStep == 2) _buildStep2Aptitude(),
+                        if (_currentStep == 3) _buildStep3SkillTask(),
+                        if (_currentStep == 4) _buildStep4Interview(),
+                        if (_currentStep == 5 && _result != null) _buildStep5Result(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildWordmark() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.check_circle, color: Color(0xFF0A7C80), size: 24),
+        const SizedBox(width: 6),
+        RichText(
+          text: const TextSpan(
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            children: [
+              TextSpan(text: 'Skill', style: TextStyle(color: Color(0xFF0E2F5A))),
+              TextSpan(text: 'Trace', style: TextStyle(color: Color(0xFF0A7C80))),
+              TextSpan(text: ' AI', style: TextStyle(color: Color(0xFF8DC63F))),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProgressBar() {
+    final titles = [
+      'Track Selection',
+      'Aptitude (40 pts)',
+      'Skill Task (30 pts)',
+      'AI Interview (30 pts)'
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Step $_currentStep of 4: ${titles[_currentStep - 1]}',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: Color(0xFF0E2F5A),
+              ),
+            ),
+            Text(
+              '${(_currentStep * 25)}%',
+              style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.teal),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: List.generate(4, (index) {
+            final active = index < _currentStep;
+            return Expanded(
+              child: Container(
+                height: 6,
+                margin: EdgeInsets.only(right: index < 3 ? 6 : 0),
+                decoration: BoxDecoration(
+                  color: active ? AppColors.teal : const Color(0xFFE1E6EE),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 1 UI ---
+  Widget _buildStep1Track() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Select your primary skill track',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Your assessment and project recommendations will be calibrated to this specialization.',
+          style: TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        ),
+        const SizedBox(height: 16),
+        ..._tracks.map((t) {
+          final isSelected = _selectedTrack == t['title'];
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: isSelected ? AppColors.lightBlue : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isSelected ? AppColors.teal : AppColors.border,
+                width: isSelected ? 2 : 1,
+              ),
+            ),
+            child: ListTile(
+              onTap: () => setState(() => _selectedTrack = t['title']),
+              leading: Icon(
+                isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                color: isSelected ? AppColors.teal : const Color(0xFF4A5670),
+              ),
+              title: Text(
+                t['title']!,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: isSelected ? AppColors.teal : const Color(0xFF0E2F5A),
+                ),
+              ),
+              subtitle: Text(
+                t['summary']!,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670)),
+              ),
+            ),
+          );
+        }),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 48,
+          child: ElevatedButton(
+            onPressed: _selectedTrack != null ? _proceedFromTrack : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.teal,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Continue to Aptitude',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 2 UI ---
+  Widget _buildStep2Aptitude() {
+    final questions = SkillTraceService.localTrackQuestions[_selectedTrack] ??
+        SkillTraceService.localTrackQuestions['Coding and APIs']!;
+
+    final allAnswered = questions.every((q) => _aptitudeAnswers.containsKey(q.id));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Track Aptitude Assessment (40 Points)',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Answer all 3 technical questions. Points: 40 × correct / 3, rounded.',
+          style: TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        ),
+        const SizedBox(height: 20),
+        ...questions.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final q = entry.value;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 20),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Q${idx + 1}. ${q.question}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: Color(0xFF0E2F5A),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ...q.options.asMap().entries.map((opt) {
+                  final optIdx = opt.key;
+                  final optText = opt.value;
+                  final isSelected = _aptitudeAnswers[q.id] == optIdx;
+                  return InkWell(
+                    onTap: () => setState(() => _aptitudeAnswers[q.id] = optIdx),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6.0),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isSelected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                            color: isSelected ? AppColors.teal : const Color(0xFF4A5670),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              optText,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: isSelected ? AppColors.teal : const Color(0xFF0E2F5A),
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 48,
+          child: ElevatedButton(
+            onPressed: allAnswered ? () => setState(() => _currentStep = 3) : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.teal,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Continue to Skill Task',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 3 UI ---
+  Widget _buildStep3SkillTask() {
+    final prompt = SkillTraceService.localTaskPrompts[_selectedTrack] ??
+        SkillTraceService.localTaskPrompts['Coding and APIs']!;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Practical Skill Task (30 Points)',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Solve the track prompt below. Minimum 60 characters required for automated rubric evaluation.',
+          style: TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.lightBlue,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.teal.withValues(alpha: 0.3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.assignment, color: AppColors.teal, size: 20),
+                  SizedBox(width: 8),
+                  Text('Task Prompt',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.teal)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(prompt, style: const TextStyle(fontSize: 14, color: Color(0xFF0E2F5A), height: 1.4)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _taskTextCtrl,
+          minLines: 5,
+          maxLines: 10,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Enter your solution, code, architectural decisions, and explanations...',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 44,
+          child: OutlinedButton.icon(
+            onPressed: (_taskTextCtrl.text.trim().isNotEmpty && !_isReviewingTask) ? _getAiReview : null,
+            icon: _isReviewingTask
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.auto_awesome, color: AppColors.teal),
+            label: const Text('Get AI review',
+                style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.bold)),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: AppColors.teal),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ),
+        if (_taskScore != null) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF7EF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF2E7D32)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Color(0xFF2E7D32)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'AI Score: $_taskScore / 30',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, color: Color(0xFF2E7D32), fontSize: 15),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _taskFeedback ?? '',
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF0E2F5A)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 24),
+        SizedBox(
+          height: 48,
+          child: ElevatedButton(
+            onPressed: _taskScore != null ? () => setState(() => _currentStep = 4) : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.teal,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Continue to AI Interview',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 4 UI ---
+  Widget _buildStep4Interview() {
+    final questions = SkillTraceService.localInterviewQuestions[_selectedTrack] ??
+        SkillTraceService.localInterviewQuestions['Coding and APIs']!;
+
+    final allAnswered = questions.asMap().keys.every((i) => _interviewAudio.containsKey(i));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'AI Interview (30 Points)',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Record up to 60 seconds of voice answer for each question. Clarity, reasoning, and relevance are evaluated.',
+          style: TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        ),
+        const SizedBox(height: 20),
+        ...questions.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final q = entry.value;
+          final isRecording = _recordingQuestionIndex == idx;
+          final isAnswered = _interviewAudio.containsKey(idx);
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Interview Question ${idx + 1}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.teal),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  q,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+                ),
+                const SizedBox(height: 14),
+                if (isAnswered)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF7EF),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 18),
+                        SizedBox(width: 6),
+                        Text('Answered',
+                            style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  )
+                else if (isRecording)
+                  Row(
+                    children: [
+                      const Icon(Icons.fiber_manual_record, color: Colors.red, size: 20),
+                      const SizedBox(width: 8),
+                      Text('Recording: ${_recordingSeconds}s / 60s',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                      const Spacer(),
+                      ElevatedButton(
+                        onPressed: () => _stopRecording(idx),
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                        child: const Text('Stop', style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  )
+                else
+                  ElevatedButton.icon(
+                    onPressed: () => _startRecording(idx),
+                    icon: const Icon(Icons.mic, size: 18),
+                    label: const Text('Record answer'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.teal,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 48,
+          child: ElevatedButton(
+            onPressed: (allAnswered && !_isFinalizing) ? _finishAssessment : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.teal,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: _isFinalizing
+                ? const CircularProgressIndicator(color: Colors.white)
+                : const Text('Finish Assessment',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 5 Result UI ---
+  Widget _buildStep5Result() {
+    final r = _result!;
+    final passed = r.passed;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: passed ? const Color(0xFFEEF7EF) : const Color(0xFFFFF4DB),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: passed ? const Color(0xFF2E7D32) : const Color(0xFF8A5A00),
+              width: 2,
+            ),
+          ),
+          child: Column(
+            children: [
+              Text(
+                '${r.totalScore}',
+                style: TextStyle(
+                  fontSize: 64,
+                  fontWeight: FontWeight.w900,
+                  color: passed ? const Color(0xFF2E7D32) : const Color(0xFF8A5A00),
+                ),
+              ),
+              const Text(
+                '/ 100 · pass 75',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF4A5670)),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                passed ? 'Cleared. Projects unlocked.' : 'Not cleared yet',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: passed ? const Color(0xFF2E7D32) : const Color(0xFF8A5A00),
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                passed
+                    ? 'Congratulations! You met the SkillTrace benchmark. Live paid micro-internships are now unlocked for your profile.'
+                    : 'You did not achieve the 75-point threshold on this attempt. Projects remain locked.',
+                style: const TextStyle(fontSize: 14, color: Color(0xFF4A5670), height: 1.4),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        // Breakdown Card
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Score Breakdown',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0E2F5A)),
+              ),
+              const Divider(height: 24),
+              _buildBreakdownRow('Aptitude', '${r.aptitudeScore} / 40'),
+              const SizedBox(height: 12),
+              _buildBreakdownRow('Skill Task', '${r.taskScore} / 30'),
+              if (r.feedback != null && r.feedback!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('"${r.feedback}"',
+                    style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF4A5670))),
+              ],
+              const SizedBox(height: 12),
+              _buildBreakdownRow('AI Interview', '${r.interviewScore} / 30'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+
+        if (passed)
+          SizedBox(
+            height: 48,
+            child: ElevatedButton(
+              onPressed: () => context.go('/student/how'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.teal,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('See how TaskPulse works for you',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+          )
+        else ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFDE8E1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFA3360D)),
+            ),
+            child: Text(
+              'Retake opens on ${r.retakeOpensAt.day}/${r.retakeOpensAt.month}/${r.retakeOpensAt.year}. Gigs remain locked until a passing attempt.',
+              style: const TextStyle(color: Color(0xFFA3360D), fontWeight: FontWeight.bold, fontSize: 14),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: () => context.go('/home'),
+              child: const Text('Return to Home', style: TextStyle(color: Color(0xFF0E2F5A))),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBreakdownRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Color(0xFF0E2F5A), fontSize: 14)),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.teal)),
+      ],
+    );
+  }
+
+  Widget _buildRetakeBlockedView() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.timer_outlined, size: 56, color: Color(0xFF8A5A00)),
+            const SizedBox(height: 16),
+            const Text(
+              'Retake Window Locked',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _retakeErrorMessage ?? 'Retake allowed only after 7 days.',
+              style: const TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () => context.go('/home'),
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal),
+              child: const Text('Return to Home', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

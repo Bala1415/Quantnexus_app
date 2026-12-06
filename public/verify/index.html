@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Verify Credential · QuantNexs TaskPulse</title>
+  <style>
+    body { font-family: Inter, system-ui, sans-serif; background: #F5F8FA; color: #0E2F5A; margin: 0; padding: 24px; }
+    .card { max-width: 560px; margin: 40px auto; background: #fff; border: 1px solid #E1E6EE; border-radius: 16px; padding: 28px; }
+    .btn { background: #0A7C80; color: #fff; border: 0; border-radius: 12px; padding: 12px 20px; font-weight: 700; cursor: pointer; }
+    input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #E1E6EE; border-radius: 10px; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>QuantNexs TaskPulse · Public Verification</h2>
+    <p>Enter a Credential ID (e.g. <code>QN-BDG-2026-102400</code> or <code>QN-MIC-2026-102400</code>) to verify its Ed25519 signature.</p>
+    <input id="cid" placeholder="QN-MIC-2026-..." />
+    <button class="btn" onclick="location.href='/verify/' + encodeURIComponent(document.getElementById('cid').value.trim())">Verify</button>
+  </div>
+</body>
+</html>

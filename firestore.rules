@@ -1,0 +1,224 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Check if user is staff, company, recruiter, or student who passed SkillTrace
+    function canReadGigs() {
+      return isAuthenticated() && (
+        request.auth.token.staffRole != null ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'recruiter', 'admin'] ||
+        get(/databases/$(database)/documents/student_profiles/$(request.auth.uid)).data.hasPassedSkillTrace == true
+      );
+    }
+
+    // users/{uid}
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && (!('role' in request.resource.data) || request.resource.data.role in ['student', 'company', 'recruiter', 'admin'])
+        && !('staffRole' in request.resource.data);
+
+      allow update: if isOwner(uid)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role'])
+            || !('role' in resource.data)
+            || resource.data.role == 'unknown'
+            || resource.data.role == request.resource.data.role)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['staffRole']);
+
+      allow delete: if false;
+    }
+
+    // student_profiles/{uid}
+    match /student_profiles/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['hasPassedSkillTrace']);
+      allow delete: if false;
+    }
+
+    // client_orgs/{orgId}
+    match /client_orgs/{orgId} {
+      allow read: if isAuthenticated() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAuthenticated() && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // gigs/{gigId} - gated: students without passed = true cannot read gigs; no client can write gigs
+    match /gigs/{gigId} {
+      allow read: if canReadGigs();
+      allow write: if false;
+
+      // Allow reading candidate shortlist if authorized
+      match /candidates/{candidateId} {
+        allow read: if canReadGigs();
+        allow write: if false;
+      }
+
+      // Sprint 6: In-app chat between student and company
+      match /messages/{messageId} {
+        allow read: if canReadGigs();
+        allow create: if isAuthenticated();
+        allow update, delete: if false;
+      }
+
+      // Sprint 6: Deliverables checklist evidence attached by student
+      match /checklist_evidence/{itemIndex} {
+        allow read: if canReadGigs();
+        allow write: if isAuthenticated();
+      }
+
+      // Sprint 6: GitHub webhook signals recorded by server
+      match /signals/{signalId} {
+        allow read: if canReadGigs();
+        allow write: if false;
+      }
+
+      // Sprint 7: Precheck dry-run results (student & staff)
+      match /prechecks/{precheckId} {
+        allow read: if canReadGigs();
+        allow write: if false;
+      }
+    }
+
+    // Sprint 7: Submissions, disputes, reviews
+    match /submissions/{submissionId} {
+      allow read: if canReadGigs();
+      allow write: if false;
+    }
+
+    match /disputes/{disputeId} {
+      allow read: if canReadGigs();
+      allow write: if false;
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Sprint 6: Daily checkins
+    match /checkins/{id} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.studentUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Sprint 6: Risk scores (server-side only writes)
+    match /risk_scores/{gigId} {
+      allow read: if canReadGigs();
+      allow write: if false;
+    }
+
+    // applications/{id} - students can create for themselves and read only their own
+    match /applications/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.studentUid == request.auth.uid ||
+        request.auth.token.staffRole != null ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'recruiter', 'admin']
+      );
+
+      allow create: if isAuthenticated()
+        && request.resource.data.studentUid == request.auth.uid
+        && canReadGigs();
+
+      allow update, delete: if false;
+    }
+
+    // ledger/{id} - append-only, server-side only writes
+    match /ledger/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.studentUid == request.auth.uid ||
+        request.auth.token.staffRole != null ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'admin']
+      );
+      allow write: if false;
+    }
+
+    // payouts/{id} - server-side only writes
+    match /payouts/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.studentUid == request.auth.uid ||
+        request.auth.token.staffRole != null
+      );
+      allow write: if false;
+    }
+
+    // certificate_queue/{uid} - staff & owner read
+    match /certificate_queue/{uid} {
+      allow read: if isOwner(uid) || (isAuthenticated() && request.auth.token.staffRole != null);
+      allow write: if false;
+    }
+
+    // Sprint 10: Recruiter pipeline & interview requests
+    match /recruiter_pipeline/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.recruiterUid == request.auth.uid ||
+        request.auth.token.staffRole != null
+      );
+      allow write: if false;
+    }
+
+    match /interview_requests/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.studentUid == request.auth.uid ||
+        resource.data.recruiterUid == request.auth.uid ||
+        request.auth.token.staffRole != null
+      );
+      allow write: if false;
+    }
+
+    // Sprint 11: Staff-only read for tickets, settings, audit_log
+    match /tickets/{id} {
+      allow read: if isAuthenticated() && (
+        resource.data.studentUid == request.auth.uid ||
+        request.auth.token.staffRole != null
+      );
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    match /settings/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // credentials/{id} - verified certificate credentials
+    match /credentials/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // audit_log/{id} - append-only, server-side only
+    match /audit_log/{id} {
+      allow read, write: if false;
+    }
+
+    // skilltrace_attempts/{id} - read/create by student owner (functions also write server-side)
+    match /skilltrace_attempts/{id} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // skilltrace_in_progress/{id} - server-side functions only
+    match /skilltrace_in_progress/{id} {
+      allow read, write: if false;
+    }
+
+    // skilltrace_answers/{id} - correct answers and rubrics never reach the app
+    match /skilltrace_answers/{id} {
+      allow read, write: if false;
+    }
+  }
+}

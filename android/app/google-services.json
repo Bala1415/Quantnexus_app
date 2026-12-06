@@ -1,0 +1,38 @@
+{
+  "project_info": {
+    "project_number": "764152609056",
+    "project_id": "taskpulse-dev-5db73",
+    "storage_bucket": "taskpulse-dev-5db73.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:764152609056:android:36f742628a83f7af5cff45",
+        "android_client_info": {
+          "package_name": "com.example.quantnexus"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "764152609056-android-web-api.apps.googleusercontent.com",
+          "name": "Android App (Web API)"
+        },
+        {
+          "client_id": "764152609056-google-signin.apps.googleusercontent.com",
+          "name": "Google Sign-In provider"
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDLL9aaHbu2p4HKZm15ApI173h001lV_h0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

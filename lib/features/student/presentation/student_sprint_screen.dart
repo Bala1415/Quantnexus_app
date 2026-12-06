@@ -39,15 +39,18 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
     final activeGigAsync = ref.watch(activeSprintGigProvider);
     final user = ref.watch(authStateProvider).value;
 
-    return activeGigAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: AppColors.teal)),
-      error: (e, _) => Center(child: Text('Error loading sprint: $e')),
-      data: (gig) {
-        if (gig == null) {
-          return _buildEmptySprintState(user?.uid ?? '');
-        }
-        return _buildActiveSprintWorkspace(gig, user?.uid ?? '');
-      },
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F8FA),
+      body: activeGigAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator(color: AppColors.teal)),
+        error: (e, _) => Center(child: Text('Error loading sprint: $e')),
+        data: (gig) {
+          if (gig == null) {
+            return _buildEmptySprintState(user?.uid ?? '');
+          }
+          return _buildActiveSprintWorkspace(gig, user?.uid ?? '');
+        },
+      ),
     );
   }
 

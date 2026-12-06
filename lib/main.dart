@@ -67,15 +67,7 @@ class RouterNotifier extends ChangeNotifier {
     }
 
     if (role == 'student') {
-      if (!profile!.hasPassedSkillTrace) {
-        if (location != '/skilltrace') return '/skilltrace';
-        return null;
-      }
-      if (!profile.seenStudentGuide) {
-        if (location != '/student/how') return '/student/how';
-        return null;
-      }
-      if (isLogin || location == '/select-role' || location == '/skilltrace') {
+      if (isLogin || location == '/select-role' || location == '/home') {
         return '/student/home';
       }
       return null;

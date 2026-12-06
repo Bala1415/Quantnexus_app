@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/credential_service.dart';
 import '../../../core/services/gig_service.dart';
 import '../../../core/services/privacy_service.dart';
+import '../../../core/services/user_service.dart';
 
 class StudentPassportWorkspaceScreen extends ConsumerWidget {
   const StudentPassportWorkspaceScreen({super.key});
@@ -14,7 +16,18 @@ class StudentPassportWorkspaceScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final credsAsync = ref.watch(studentCredentialsProvider);
     final profileAsync = ref.watch(studentProfileStreamProvider);
+    final userProfile = ref.watch(userProfileProvider).value;
+    final localPass = ref.watch(localPassedSkillTraceProvider);
     final uid = ref.watch(authStateProvider).value?.uid ?? '';
+
+    final studentName = userProfile?.name ?? 'TaskPulse Fellow';
+    final studentEmail = userProfile?.email ?? '';
+    final college = userProfile?.collegeId ?? 'Partner College';
+    final department = (profileAsync.value?['department'] as String?) ?? 'Engineering';
+    final gradYear = userProfile?.gradYear ?? '2026';
+    final track = (profileAsync.value?['track'] as String?) ?? (localPass?['track'] as String?) ?? 'Coding and APIs';
+    final skillScore = (profileAsync.value?['skillScore'] as num?)?.toInt() ?? (localPass?['score'] as num?)?.toInt() ?? 0;
+    final kycStatus = profileAsync.value?['pennyDropVerified'] == true ? 'VERIFIED' : 'PENDING';
 
     final creds = credsAsync.value ?? [];
     final badges = creds.where((c) => c['type'] == 'SPRINT_BADGE' && c['status'] != 'REVOKED').toList();
@@ -45,6 +58,69 @@ class StudentPassportWorkspaceScreen extends ConsumerWidget {
               style: TextStyle(fontSize: 13, color: Color(0xFF4A5670)),
             ),
             const SizedBox(height: 18),
+
+            // Student Profile Dashboard Card
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 24,
+                        backgroundColor: AppColors.lightBlue,
+                        child: Text(
+                          studentName.isNotEmpty ? studentName[0].toUpperCase() : 'S',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppColors.teal),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(studentName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+                            if (studentEmail.isNotEmpty)
+                              Text(studentEmail, style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670))),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: const Color(0xFFEEF7EF), borderRadius: BorderRadius.circular(12)),
+                        child: Text('Score: $skillScore/100', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2E7D32))),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 22),
+                  Text('College: $college', style: const TextStyle(fontSize: 13, color: Color(0xFF0E2F5A))),
+                  const SizedBox(height: 4),
+                  Text('Department: $department · Class of $gradYear', style: const TextStyle(fontSize: 13, color: Color(0xFF4A5670))),
+                  const SizedBox(height: 4),
+                  Text('Primary Track: $track · KYC: $kycStatus', style: const TextStyle(fontSize: 13, color: Color(0xFF4A5670))),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.go('/skilltrace'),
+                      icon: const Icon(Icons.upgrade, size: 18, color: AppColors.teal),
+                      label: const Text('Upgrade Score / Switch Domain (SkillTrace AI)', style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.bold, fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.teal),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
 
             // Certificate Progress Card
             Container(

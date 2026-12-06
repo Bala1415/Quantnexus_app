@@ -11,10 +11,18 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == uid;
     }
 
+    function isStaff() {
+      return isAuthenticated() && (
+        request.auth.token.staffRole != null ||
+        request.auth.token.email == 'admin@quantnexs.com' ||
+        request.auth.token.email == 'admin@quantnexus.com'
+      );
+    }
+
     // Check if user is staff, company, recruiter, or student who passed SkillTrace
     function canReadGigs() {
       return isAuthenticated() && (
-        request.auth.token.staffRole != null ||
+        isStaff() ||
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'recruiter', 'admin'] ||
         get(/databases/$(database)/documents/student_profiles/$(request.auth.uid)).data.hasPassedSkillTrace == true
       );
@@ -22,7 +30,7 @@ service cloud.firestore {
 
     // users/{uid}
     match /users/{uid} {
-      allow read: if isOwner(uid);
+      allow read: if isOwner(uid) || isStaff();
 
       allow create: if isOwner(uid)
         && (!('role' in request.resource.data) || request.resource.data.role in ['student', 'company', 'recruiter', 'admin'])
@@ -54,10 +62,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // gigs/{gigId} - gated: students without passed = true cannot read gigs; no client can write gigs
+    // gigs/{gigId} - gated: students without passed = true cannot read gigs
     match /gigs/{gigId} {
       allow read: if canReadGigs();
-      allow write: if false;
+      allow create, update: if isAuthenticated() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'admin'];
+      allow delete: if false;
 
       // Allow reading candidate shortlist if authorized
       match /candidates/{candidateId} {

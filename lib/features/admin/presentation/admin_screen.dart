@@ -92,14 +92,23 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'QuantNexs Admin Console',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white),
+                        const Expanded(
+                          child: Text(
+                            'QuantNexs Admin Console',
+                            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         TextButton.icon(
                           onPressed: () => ref.read(authServiceProvider).signOut(),
-                          icon: const Icon(Icons.logout, size: 18, color: Colors.white),
+                          icon: const Icon(Icons.logout, size: 17, color: Colors.white),
                           label: const Text('Sign out', style: TextStyle(color: Colors.white)),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                         ),
                       ],
                     ),
@@ -121,9 +130,15 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                             return ChoiceChip(
                               label: Text(r),
                               selected: sel,
+                              showCheckmark: false,
                               selectedColor: AppColors.teal,
-                              backgroundColor: Colors.white.withValues(alpha: 0.15),
-                              labelStyle: TextStyle(color: sel ? Colors.white : Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
+                              backgroundColor: const Color(0xFF1A4273),
+                              side: BorderSide(color: sel ? AppColors.teal : Colors.white30),
+                              labelStyle: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: sel ? FontWeight.bold : FontWeight.w500,
+                              ),
                               onSelected: (_) => setState(() => _activeRole = r),
                             );
                           },

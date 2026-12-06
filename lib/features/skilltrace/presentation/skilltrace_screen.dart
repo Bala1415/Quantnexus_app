@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/theme.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/skilltrace_service.dart';
+import '../../../core/services/user_service.dart';
 
 class SkillTraceScreen extends ConsumerStatefulWidget {
   const SkillTraceScreen({super.key});
@@ -32,6 +33,7 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
   // Step 4: AI interview
   bool _interviewConsent = false;
   final Map<int, String> _interviewAudio = {};
+  final Map<int, int> _interviewDurations = {};
   int? _recordingQuestionIndex;
   int _recordingSeconds = 0;
   Timer? _recordTimer;
@@ -72,6 +74,26 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
       'title': 'AI and data science',
       'summary': 'Prompt engineering, evaluation datasets, vector search, and model benchmarking.',
       'icon': 'ai',
+    },
+    {
+      'title': 'Cybersecurity & Cloud',
+      'summary': 'OWASP audits, IAM least-privilege policies, VPC hardening, and vulnerability scans.',
+      'icon': 'security',
+    },
+    {
+      'title': 'Digital Marketing & SEO',
+      'summary': 'Meta/Google Ads funnels, technical SEO audits, conversion tracking, and UTM analytics.',
+      'icon': 'marketing',
+    },
+    {
+      'title': 'QA & Automation Testing',
+      'summary': 'Playwright/Appium scripts, API regression suites, edge-case testing, and bug triage.',
+      'icon': 'qa',
+    },
+    {
+      'title': 'Product & FinOps',
+      'summary': 'PRDs, user-journey wireframes, unit economics, and Razorpay/GST reconciliation.',
+      'icon': 'product',
     },
   ];
 
@@ -176,16 +198,34 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
 
   Future<void> _stopRecording(int index) async {
     _recordTimer?.cancel();
+    final recordedSec = _recordingSeconds;
     String? path;
     try {
       path = await _audioRecorder?.stop();
     } catch (_) {}
+    final isSimulated = path == null;
     path ??= 'simulated_audio_$index.m4a';
+
+    if (!isSimulated && recordedSec < 3) {
+      if (mounted) {
+        setState(() {
+          _recordingQuestionIndex = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Recording too short (under 3s). Please speak your answer clearly and try again.'),
+            backgroundColor: Color(0xFFA3360D),
+          ),
+        );
+      }
+      return;
+    }
 
     if (mounted) {
       setState(() {
         _recordingQuestionIndex = null;
         _interviewAudio[index] = path!;
+        _interviewDurations[index] = isSimulated ? 5 : recordedSec;
       });
     }
   }
@@ -232,7 +272,17 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
           taskScore: _taskScore ?? 22,
           taskFeedback: _taskFeedback ?? 'Solid technical fundamentals.',
           audioPaths: _interviewAudio.values.toList(),
+          audioDurations: _interviewDurations,
         );
+
+    if (res.passed) {
+      ref.read(localPassedSkillTraceProvider.notifier).state = {
+        'passed': true,
+        'score': res.totalScore,
+        'track': _selectedTrack ?? 'Coding and APIs',
+      };
+      ref.invalidate(userProfileProvider);
+    }
 
     if (mounted) {
       setState(() {
@@ -248,13 +298,16 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF0E2F5A),
+        elevation: 0.5,
         title: _buildWordmark(),
         centerTitle: true,
         automaticallyImplyLeading: false,
         actions: [
           IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => context.go('/home'),
+            icon: const Icon(Icons.close, color: Color(0xFF0E2F5A)),
+            onPressed: () => context.go('/student/home'),
           ),
         ],
       ),
@@ -690,13 +743,15 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
                       color: const Color(0xFFEEF7EF),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 18),
-                        SizedBox(width: 6),
-                        Text('Answered',
-                            style: TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.bold)),
+                        const Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Verified (${_interviewDurations[idx] ?? 5}s)',
+                          style: const TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.bold),
+                        ),
                       ],
                     ),
                   )
@@ -841,36 +896,55 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
           SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: () => context.go('/student/how'),
+              onPressed: () {
+                ref.invalidate(userProfileProvider);
+                context.go('/student/projects');
+              },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.teal,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
-              child: const Text('See how TaskPulse works for you',
+              child: const Text('Explore & Select Projects',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           )
         else ...[
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFDE8E1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFA3360D)),
-            ),
-            child: Text(
-              'Retake opens on ${r.retakeOpensAt.day}/${r.retakeOpensAt.month}/${r.retakeOpensAt.year}. Gigs remain locked until a passing attempt.',
-              style: const TextStyle(color: Color(0xFFA3360D), fontWeight: FontWeight.bold, fontSize: 14),
-              textAlign: TextAlign.center,
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: () {
+                setState(() {
+                  _currentStep = 1;
+                  _aptitudeAnswers.clear();
+                  _taskTextCtrl.clear();
+                  _taskScore = null;
+                  _taskFeedback = null;
+                  _interviewAudio.clear();
+                  _interviewDurations.clear();
+                  _result = null;
+                  _retakeErrorMessage = null;
+                });
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry SkillTrace Now', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.teal,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           SizedBox(
             height: 48,
             child: OutlinedButton(
-              onPressed: () => context.go('/home'),
-              child: const Text('Return to Home', style: TextStyle(color: Color(0xFF0E2F5A))),
+              onPressed: () => context.go('/student/home'),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Return to Home', style: TextStyle(color: Color(0xFF0E2F5A), fontWeight: FontWeight.bold)),
             ),
           ),
         ],

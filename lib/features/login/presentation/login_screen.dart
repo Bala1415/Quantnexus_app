@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _errorMessage;
   bool _showCertHelp = false;
   bool _showEmailAuth = false;
+  bool _obscurePassword = true;
 
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
@@ -100,9 +102,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       } else {
         try {
           await authService.signInWithEmail(email: email, password: password);
-        } catch (signInErr) {
-          // If user doesn't exist, auto-create account
-          await authService.registerWithEmail(email: email, password: password);
+        } on FirebaseAuthException catch (signInErr) {
+          if (signInErr.code == 'user-not-found' || signInErr.code == 'invalid-credential') {
+            try {
+              await authService.registerWithEmail(email: email, password: password);
+            } on FirebaseAuthException catch (regErr) {
+              if (regErr.code == 'email-already-in-use') {
+                throw Exception('Incorrect password for $email.');
+              }
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
         }
       }
     } catch (e) {
@@ -165,21 +177,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Center(
-                          child: Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: AppColors.lightBlue,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: AppColors.teal.withValues(alpha: 0.3), width: 2),
-                            ),
-                            child: const Center(
-                              child: Icon(
-                                Icons.verified_user_rounded,
-                                color: AppColors.teal,
-                                size: 32,
-                              ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Image.asset(
+                              'assets/brand/taskpulse-logo.png',
+                              width: 68,
+                              height: 68,
+                              fit: BoxFit.cover,
                             ),
                           ),
                         ),
@@ -402,11 +406,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _passCtrl,
-                            obscureText: true,
+                            obscureText: _obscurePassword,
                             decoration: InputDecoration(
                               labelText: 'Password',
                               hintText: 'At least 6 characters',
                               prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                              suffixIcon: IconButton(
+                                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                                icon: Icon(
+                                  _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                  size: 20,
+                                  color: const Color(0xFF4A5670),
+                                ),
+                                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                              ),
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             ),

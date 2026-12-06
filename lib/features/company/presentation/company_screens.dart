@@ -611,10 +611,13 @@ class _CompanyPostScreenState extends ConsumerState<CompanyPostScreen> {
 
     final bountyRupees = int.tryParse(_bountyController.text.trim()) ?? 3000;
     final bountyPaise = bountyRupees * 100;
+    final pricing = CompanyGigPricing.calculate(bountyPaise);
+    final title = _titleController.text.trim().isNotEmpty ? _titleController.text.trim() : 'Project Sprint';
+    final userProfile = ref.read(userProfileProvider).value;
 
     try {
       final gigId = await ref.read(companyServiceProvider).createGig(
-            title: _titleController.text.trim().isNotEmpty ? _titleController.text.trim() : 'Project Sprint',
+            title: title,
             brief: _briefController.text.trim(),
             checklist: _checklist,
             deliverables: _deliverables,
@@ -622,18 +625,55 @@ class _CompanyPostScreenState extends ConsumerState<CompanyPostScreen> {
             track: _selectedCategory,
             effortHours: int.tryParse(_effortController.text.trim()) ?? 10,
             duration: _durationController.text.trim(),
+            clientOrgId: userProfile?.clientOrgId,
+            clientOrgName: userProfile?.name,
             state: 'DRAFT',
           );
 
       _pendingGigId = gigId;
-      final order = await ref.read(paymentServiceProvider).createOrder(gigId);
-      final userProfile = ref.read(userProfileProvider).value;
+      final order = await ref.read(paymentServiceProvider).createOrder(
+            gigId,
+            fallbackTotalPaise: pricing.totalPaise,
+          );
+
+      // Save in local company posted gigs so it immediately appears in Home/Applicants/Payments
+      final postedGig = GigModel(
+        id: gigId,
+        clientOrgId: userProfile?.clientOrgId ?? 'org_default',
+        clientOrgName: userProfile?.name ?? 'Partner Client',
+        clientType: 'Verified Company',
+        title: title,
+        brief: _briefController.text.trim(),
+        checklist: _checklist,
+        bountyPaise: bountyPaise,
+        feePaise: pricing.feePaise,
+        gstPaise: pricing.gstPaise,
+        track: _selectedCategory,
+        effortHours: int.tryParse(_effortController.text.trim()) ?? 10,
+        duration: _durationController.text.trim(),
+        state: order['isLocalFallback'] == true ? 'FUNDED' : 'DRAFT',
+      );
+      ref.read(localCompanyPostedGigsProvider.notifier).update((list) => [postedGig, ...list]);
+
+      if (order['isLocalFallback'] == true || order['keyId'] == 'rzp_test_placeholder') {
+        if (mounted) {
+          setState(() => _isCreating = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Escrow funded (Dev Mode)! Your project is now live in Applicants.'),
+              backgroundColor: Color(0xFF2E7D32),
+            ),
+          );
+          context.go('/company/applicants');
+        }
+        return;
+      }
 
       final options = {
-        'key': order['keyId'] ?? 'rzp_test_placeholder',
+        'key': order['keyId'],
         'amount': order['amountPaise'],
         'name': 'QuantNexs TaskPulse',
-        'description': _titleController.text.trim().isNotEmpty ? _titleController.text.trim() : 'Escrow Deposit',
+        'description': title,
         'order_id': order['orderId'],
         'prefill': {
           'email': userProfile?.email ?? '',

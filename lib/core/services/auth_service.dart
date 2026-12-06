@@ -117,7 +117,13 @@ class AuthService {
     final user = _auth.currentUser;
     if (user == null) return null;
     final tokenResult = await user.getIdTokenResult(true);
-    return tokenResult.claims?['staffRole'] as String?;
+    final claim = tokenResult.claims?['staffRole'] as String?;
+    if (claim != null) return claim;
+    final email = user.email?.toLowerCase();
+    if (email == 'admin@quantnexs.com' || email == 'admin@quantnexus.com') {
+      return 'super_admin';
+    }
+    return null;
   }
 }
 

@@ -7,50 +7,87 @@ final adminStudentsStreamProvider = StreamProvider.autoDispose<List<Map<String, 
       .collection('users')
       .where('role', isEqualTo: 'student')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'uid': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'uid': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 final adminDisputesStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return FirebaseFirestore.instance
       .collection('disputes')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 final adminTicketsStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return FirebaseFirestore.instance
       .collection('tickets')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 final adminCertQueueProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return FirebaseFirestore.instance
       .collection('certificate_queue')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 final adminCredentialsStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return FirebaseFirestore.instance
       .collection('credentials')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 final adminRiskGigsProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return FirebaseFirestore.instance
       .collection('risk_scores')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'gigId': d.id, ...d.data()}).toList());
+      .map((snap) => snap.docs.map((d) => {'gigId': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
 });
 
 class AdminService {
   final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-south1');
 
   Future<Map<String, dynamic>> getDashboardStats() async {
-    final res = await _functions.httpsCallable('adminGetDashboardStats').call({});
-    return Map<String, dynamic>.from(res.data as Map);
+    try {
+      final res = await _functions.httpsCallable('adminGetDashboardStats').call({});
+      return Map<String, dynamic>.from(res.data as Map);
+    } catch (_) {
+      // Spark-plan direct Firestore fallback
+      try {
+        final gigsSnap = await FirebaseFirestore.instance.collection('gigs').get();
+        int gmvPaise = 0;
+        int revPaise = 0;
+        int approved = 0;
+        for (final doc in gigsSnap.docs) {
+          final g = doc.data();
+          if (g['state'] == 'APPROVED' || g['state'] == 'PAID') {
+            approved++;
+            gmvPaise += (g['bountyPaise'] as num?)?.toInt() ?? 0;
+            revPaise += (g['feePaise'] as num?)?.toInt() ?? 0;
+          }
+        }
+        return {
+          'gmvPaise': gmvPaise,
+          'takeRevenuePaise': revPaise,
+          'projectsApproved': approved,
+          'disputeRatePct': 0,
+        };
+      } catch (_) {
+        return {
+          'gmvPaise': 0,
+          'takeRevenuePaise': 0,
+          'projectsApproved': 0,
+          'disputeRatePct': 0,
+        };
+      }
+    }
   }
 
   Future<void> setStaffRole(String uid, String staffRole) async {

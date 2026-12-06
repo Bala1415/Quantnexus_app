@@ -39,7 +39,8 @@ final recruiterPipelineProvider = StreamProvider.autoDispose<List<Map<String, dy
             });
           }
           return items;
-        });
+        })
+        .handleError((_) => <Map<String, dynamic>>[]);
   } catch (_) {
     return Stream.value([]);
   }
@@ -55,16 +56,82 @@ class RecruiterService {
     String gradYear = '',
     String city = '',
   }) async {
-    final callable = _functions.httpsCallable('searchVerifiedStudents');
-    final res = await callable.call({
-      'track': track,
-      'minHours': minHours,
-      'minRating': minRating,
-      'gradYear': gradYear,
-      'city': city,
-    });
-    final list = (res.data as Map)['students'] as List<dynamic>? ?? [];
-    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    try {
+      final callable = _functions.httpsCallable('searchVerifiedStudents');
+      final res = await callable.call({
+        'track': track,
+        'minHours': minHours,
+        'minRating': minRating,
+        'gradYear': gradYear,
+        'city': city,
+      });
+      final list = (res.data as Map)['students'] as List<dynamic>? ?? [];
+      return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      // Spark-plan demo fallback when Cloud Functions are not deployed
+      const demoStudents = [
+        {
+          'uid': 'demo_stu_1',
+          'name': 'Aarav',
+          'college': 'SRM Institute of Science & Technology',
+          'department': 'CSE',
+          'gradYear': '2026',
+          'city': 'Chennai',
+          'track': 'Coding and APIs',
+          'skillScore': 92,
+          'verifiedHours': 44,
+          'projectCount': 4,
+          'ratingAvg': 4.9,
+          'topSkills': ['Coding and APIs', 'Cybersecurity & Cloud'],
+          'badges': [
+            {
+              'id': 'QN-BDG-2026-102401',
+              'gigTitle': 'UPI Intent Deep-Linking & Payment Fallback Flow',
+              'category': 'Coding and APIs',
+              'effortHours': 12,
+              'clientRating': 5,
+              'evidenceLinks': ['https://github.com/taskpulse-demo/upi-intent/pull/42'],
+            }
+          ],
+        },
+        {
+          'uid': 'demo_stu_2',
+          'name': 'Priya',
+          'college': 'Anna University CEG',
+          'department': 'IT',
+          'gradYear': '2026',
+          'city': 'Chennai',
+          'track': 'AI and data science',
+          'skillScore': 88,
+          'verifiedHours': 26,
+          'projectCount': 2,
+          'ratingAvg': 4.8,
+          'topSkills': ['AI and data science', 'Data'],
+          'badges': [
+            {
+              'id': 'QN-BDG-2026-102402',
+              'gigTitle': 'RAG Support Evaluator & Prompt Guardrails',
+              'category': 'AI and data science',
+              'effortHours': 12,
+              'clientRating': 5,
+              'evidenceLinks': ['https://github.com/taskpulse-demo/rag-eval/pull/11'],
+            }
+          ],
+        },
+      ];
+      return demoStudents.where((s) {
+        if (track != 'All' && !(s['track'] as String).toLowerCase().contains(track.toLowerCase())) {
+          return false;
+        }
+        if ((s['verifiedHours'] as int) < minHours) return false;
+        if ((s['ratingAvg'] as double) < minRating) return false;
+        if (gradYear.isNotEmpty && s['gradYear'] != gradYear) return false;
+        if (city.isNotEmpty && !(s['city'] as String).toLowerCase().contains(city.toLowerCase())) {
+          return false;
+        }
+        return true;
+      }).toList();
+    }
   }
 
   Future<void> managePipeline({

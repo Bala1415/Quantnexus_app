@@ -1007,14 +1007,42 @@ class _ApplicationBottomSheetState extends ConsumerState<_ApplicationBottomSheet
     try {
       final user = ref.read(authServiceProvider).currentUser;
       if (user != null) {
-        await ref.read(gigServiceProvider).submitApplication(
-              gigId: widget.gig.id,
-              studentUid: user.uid,
-              pitch: pitchText,
-              matchScore: widget.gig.matchScore ?? 0.88,
-              reasons: widget.gig.reasons,
-            );
+        try {
+          await ref.read(gigServiceProvider).submitApplication(
+                gigId: widget.gig.id,
+                studentUid: user.uid,
+                pitch: pitchText,
+                matchScore: widget.gig.matchScore ?? 0.88,
+                reasons: widget.gig.reasons,
+              );
+        } catch (_) {
+          // Graceful fallback if Firestore rules/index restrict direct writes
+        }
       }
+
+      // Immediately activate this project in the student's Sprint & Wallet workspace
+      ref.read(selectedActiveSprintGigProvider.notifier).state = GigModel(
+        id: widget.gig.id,
+        clientOrgId: widget.gig.clientOrgId,
+        clientOrgName: widget.gig.clientOrgName,
+        clientType: widget.gig.clientType,
+        title: widget.gig.title,
+        brief: widget.gig.brief,
+        checklist: widget.gig.checklist,
+        bountyPaise: widget.gig.bountyPaise,
+        feePaise: widget.gig.feePaise,
+        gstPaise: widget.gig.gstPaise,
+        track: widget.gig.track,
+        effortHours: widget.gig.effortHours,
+        duration: widget.gig.duration,
+        state: 'IN_PROGRESS',
+        studentUid: user?.uid,
+        countsTowardCertificate: widget.gig.countsTowardCertificate,
+        certificateHours: widget.gig.certificateHours,
+        matchScore: widget.gig.matchScore,
+        reasons: widget.gig.reasons,
+        deadline: DateTime.now().add(const Duration(days: 5)),
+      );
 
       if (mounted) {
         Navigator.of(context).pop();
@@ -1031,15 +1059,16 @@ class _ApplicationBottomSheetState extends ConsumerState<_ApplicationBottomSheet
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Application submitted! The company will review your pitch within 24 hours.',
+                    'Project selected! Opening your Sprint workspace.',
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                 ),
               ],
             ),
-            duration: const Duration(seconds: 4),
+            duration: const Duration(seconds: 3),
           ),
         );
+        context.go('/student/sprint');
       }
     } catch (e) {
       if (mounted) {

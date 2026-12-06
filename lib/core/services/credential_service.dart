@@ -15,7 +15,8 @@ final studentCredentialsProvider = StreamProvider.autoDispose<List<Map<String, d
         .collection('credentials')
         .where('studentUid', isEqualTo: user.uid)
         .snapshots()
-        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList());
+        .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+        .handleError((_) => <Map<String, dynamic>>[]);
   } catch (_) {
     return Stream.value([]);
   }

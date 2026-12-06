@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme.dart';
 import '../../../core/services/auth_service.dart';
@@ -127,6 +128,10 @@ class _StudentOnboardingScreenState extends ConsumerState<StudentOnboardingScree
             collegeEmail: _emailCtrl.text.trim(),
             authEmail: user.email,
           );
+
+      if (mounted) {
+        context.go('/skilltrace');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

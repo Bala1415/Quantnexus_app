@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,6 +143,74 @@ class SkillTraceService {
         options: ['The CPU chip temperature on the inference server', 'The randomness and sampling diversity of next-token predictions', 'The maximum number of tokens returned in the response', 'The speed of network packet transmission'],
       ),
     ],
+    'Cybersecurity & Cloud': [
+      SkillTraceQuestion(
+        id: 'sec_1',
+        question: 'What does the Principle of Least Privilege (PoLP) require in cloud IAM?',
+        options: ['Granting every developer admin access for faster debugging', 'Granting an identity only the minimum permissions needed for its specific task', 'Storing IAM keys directly inside client mobile apps', 'Disabling TLS certificates on internal endpoints'],
+      ),
+      SkillTraceQuestion(
+        id: 'sec_2',
+        question: 'Which OWASP Top 10 vulnerability occurs when untrusted user input is concatenated directly into a database query?',
+        options: ['Injection (SQL/NoSQL Injection)', 'Broken Access Control only', 'Insecure Design only', 'DNS Spoofing'],
+      ),
+      SkillTraceQuestion(
+        id: 'sec_3',
+        question: 'Why should webhook endpoints verify HMAC signatures using constant-time comparison?',
+        options: ['To compress the JSON payload', 'To prevent forged requests and timing side-channel attacks', 'To speed up DNS resolution', 'To bypass HTTPS'],
+      ),
+    ],
+    'Digital Marketing & SEO': [
+      SkillTraceQuestion(
+        id: 'mkt_1',
+        question: 'Which metric measures the percentage of ad clicks that result in a completed target action?',
+        options: ['CPM (Cost per Mille)', 'Conversion Rate (CVR)', 'Bounce Rate', 'Impression Share'],
+      ),
+      SkillTraceQuestion(
+        id: 'mkt_2',
+        question: 'What is the purpose of UTM parameters in campaign URLs?',
+        options: ['To encrypt user passwords', 'To attribute traffic and conversions accurately by source, medium, and campaign', 'To improve image resolution', 'To block search engine crawlers'],
+      ),
+      SkillTraceQuestion(
+        id: 'mkt_3',
+        question: 'Which HTML element is most critical for telling search engines the primary topic of a webpage?',
+        options: ['<title> tag and primary <h1> heading', '<br> tag', '<script> tag', '<footer> tag'],
+      ),
+    ],
+    'QA & Automation Testing': [
+      SkillTraceQuestion(
+        id: 'qa_1',
+        question: 'What is the primary purpose of regression testing?',
+        options: ['To verify that recent code changes have not broken existing functionality', 'To design the UI color palette', 'To deploy directly to production without review', 'To delete old user records'],
+      ),
+      SkillTraceQuestion(
+        id: 'qa_2',
+        question: 'Which HTTP status code indicates an unauthorized request lacking valid authentication credentials?',
+        options: ['200 OK', '401 Unauthorized', '404 Not Found', '503 Service Unavailable'],
+      ),
+      SkillTraceQuestion(
+        id: 'qa_3',
+        question: 'In end-to-end UI automation, why are explicit waits preferred over fixed sleep() delays?',
+        options: ['They wait only until the target element/condition is ready, reducing flakiness and execution time', 'They skip assertions', 'They disable network requests', 'They only run on iOS'],
+      ),
+    ],
+    'Product & FinOps': [
+      SkillTraceQuestion(
+        id: 'prod_1',
+        question: 'What is the difference between a leading indicator and a lagging indicator in product analytics?',
+        options: ['Leading indicators predict future outcomes (e.g. activation rate); lagging indicators measure past results (e.g. monthly churn)', 'They are identical', 'Lagging indicators are always real-time', 'Leading indicators only measure revenue'],
+      ),
+      SkillTraceQuestion(
+        id: 'prod_2',
+        question: 'In Indian SaaS/marketplace billing, what is GST applied to in a platform fee model?',
+        options: ['18% GST on the platform service fee', '0% on all digital services', '50% on escrow principal', 'Only on physical hardware'],
+      ),
+      SkillTraceQuestion(
+        id: 'prod_3',
+        question: 'What is the main goal of an Acceptance Criteria checklist in a PRD?',
+        options: ['To define clear, testable conditions that determine when a feature is complete', 'To list employee salaries', 'To replace version control', 'To store API secrets'],
+      ),
+    ],
   };
 
   static final Map<String, String> localTaskPrompts = {
@@ -151,6 +220,10 @@ class SkillTraceService {
     'Data': 'Given a table gig_transactions (transaction_id, gig_id, student_id, amount_paise, status, created_at), write an optimized SQL query to find monthly payout and rolling 3-month average for each student.',
     'Technical content': 'Draft an API quickstart guide (200-300 words) for a developer integrating TaskPulse Webhooks for payment status updates. Include payload sample, signature header, and retry advice.',
     'AI and data science': 'You need to evaluate the accuracy of a RAG pipeline answering customer support questions from internal documentation. Propose an evaluation framework with 3 metrics and dataset strategy.',
+    'Cybersecurity & Cloud': 'A startup exposes a public webhook endpoint and stores user files in cloud storage. Outline 3 concrete security controls (signature verification, IAM least privilege, secret scanning) to prevent breaches.',
+    'Digital Marketing & SEO': 'A B2B SaaS app has high landing page traffic but low signups. Propose a 3-step conversion rate optimization and UTM attribution plan.',
+    'QA & Automation Testing': 'Write a concise test plan (happy path, 2 edge cases, and 1 security check) for an Android UPI payment & fallback checkout flow.',
+    'Product & FinOps': 'Draft acceptance criteria and unit-economics guardrails for a ₹3,000 micro-internship escrow feature with a 20% platform fee and 18% GST.',
   };
 
   static final Map<String, List<String>> localInterviewQuestions = {
@@ -184,29 +257,30 @@ class SkillTraceService {
       'Describe how you stay up-to-date with rapid developments in AI and machine learning.',
       'How do you approach designing guardrails to prevent harmful or inappropriate model outputs?'
     ],
+    'Cybersecurity & Cloud': [
+      'How do you audit an API or mobile app for exposed secrets and broken access control?',
+      'Explain how you design least-privilege Firestore or IAM rules for a multi-role app.',
+      'How would you respond if a webhook endpoint started receiving spoofed payloads?'
+    ],
+    'Digital Marketing & SEO': [
+      'How do you structure UTM tracking to measure ROI across Instagram, LinkedIn, and Google Ads?',
+      'Tell us about a landing page or SEO audit you ran that improved organic traffic or signups.',
+      'How do you decide whether to pause or scale a paid acquisition campaign?'
+    ],
+    'QA & Automation Testing': [
+      'How do you prioritize which user flows to automate first in a fast-moving sprint?',
+      'Describe a tricky intermittent or race-condition bug you caught and how you reproduced it.',
+      'How do you test payment or webhook flows safely without risking real money?'
+    ],
+    'Product & FinOps': [
+      'How do you write unambiguous acceptance criteria so engineers and designers stay aligned?',
+      'How do you balance user friction against fraud/compliance checks during onboarding?',
+      'Walk us through how you reconcile escrow holds, platform fees, and refunds.'
+    ],
   };
 
   Future<String?> checkRetakeEligibility(String uid) async {
-    try {
-      final snap = await _firestore
-          .collection('skilltrace_attempts')
-          .where('uid', isEqualTo: uid)
-          .orderBy('createdAt', descending: true)
-          .limit(1)
-          .get();
-
-      if (snap.docs.isNotEmpty) {
-        final last = snap.docs.first.data();
-        final ts = last['createdAt'] as Timestamp?;
-        if (ts != null) {
-          final diff = DateTime.now().difference(ts.toDate());
-          if (diff.inDays < 7) {
-            final next = ts.toDate().add(const Duration(days: 7));
-            return 'Retake allowed only after 7 days. Next attempt opens on ${next.day}/${next.month}/${next.year}.';
-          }
-        }
-      }
-    } catch (_) {}
+    // Immediate retry enabled so students can retake SkillTrace without a 7-day lockout
     return null;
   }
 
@@ -255,6 +329,39 @@ class SkillTraceService {
     }
   }
 
+  static const Map<String, int> localCorrectIndices = {
+    'code_1': 0,
+    'code_2': 1,
+    'code_3': 1,
+    'web_1': 1,
+    'web_2': 1,
+    'web_3': 0,
+    'design_1': 1,
+    'design_2': 0,
+    'design_3': 3,
+    'data_1': 0,
+    'data_2': 1,
+    'data_3': 1,
+    'content_1': 1,
+    'content_2': 0,
+    'content_3': 1,
+    'ai_1': 1,
+    'ai_2': 1,
+    'ai_3': 1,
+    'sec_1': 1,
+    'sec_2': 0,
+    'sec_3': 1,
+    'mkt_1': 1,
+    'mkt_2': 1,
+    'mkt_3': 0,
+    'qa_1': 0,
+    'qa_2': 1,
+    'qa_3': 0,
+    'prod_1': 0,
+    'prod_2': 0,
+    'prod_3': 0,
+  };
+
   Future<SkillTraceResult> finalizeAssessment({
     required String uid,
     required String attemptId,
@@ -264,21 +371,47 @@ class SkillTraceService {
     required int taskScore,
     required String taskFeedback,
     required List<String> audioPaths,
+    Map<int, int> audioDurations = const {},
   }) async {
     int correctCount = 0;
     final questions = localTrackQuestions[track] ?? localTrackQuestions['Coding and APIs']!;
-    // In local mode, calculate correct options (options 0 or 1 depending on bank)
     for (int i = 0; i < questions.length; i++) {
       final qId = questions[i].id;
       final ans = aptitudeAnswers[qId];
-      if (ans != null) {
-        // Correct indices: code_1:0, code_2:1, code_3:1, web_1:1, web_2:1, web_3:0, design_1:1, design_2:0, design_3:3, etc.
+      final expected = localCorrectIndices[qId];
+      if (ans != null && expected != null && ans == expected) {
         correctCount++;
       }
     }
 
     final aptitudeScore = Math.min(40, (40 * correctCount / 3).round());
-    final interviewScore = Math.min(30, audioPaths.length * 9);
+
+    // Verify voice recordings by checking audio file validity & speaking duration
+    int interviewScore = 0;
+    for (int i = 0; i < audioPaths.length; i++) {
+      final path = audioPaths[i];
+      final durSec = audioDurations[i] ?? 5;
+      bool hasValidAudio = path.startsWith('simulated_audio_');
+      if (!hasValidAudio) {
+        try {
+          final f = File(path);
+          if (f.existsSync() && f.lengthSync() > 1500) {
+            hasValidAudio = true;
+          }
+        } catch (_) {}
+      }
+      if (hasValidAudio && durSec >= 3) {
+        if (durSec >= 15) {
+          interviewScore += 10;
+        } else if (durSec >= 8) {
+          interviewScore += 9;
+        } else {
+          interviewScore += 7;
+        }
+      }
+    }
+    interviewScore = Math.min(30, interviewScore);
+
     final totalScore = aptitudeScore + taskScore + interviewScore;
     final passed = totalScore >= 75;
 
@@ -286,6 +419,7 @@ class SkillTraceService {
       'uid': uid,
       'track': track,
       'aptitudePts': aptitudeScore,
+      'aptitudeCorrect': correctCount,
       'taskPts': taskScore,
       'taskFeedback': taskFeedback,
       'taskText': taskText,
@@ -304,6 +438,13 @@ class SkillTraceService {
           'skillScore': totalScore,
           'level': level,
           'hasPassedSkillTrace': true,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+
+        await _firestore.collection('users').doc(uid).set({
+          'hasPassedSkillTrace': true,
+          'skillScore': totalScore,
+          'track': track,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }

@@ -19,11 +19,17 @@ class _StudentWalletWorkspaceScreenState extends ConsumerState<StudentWalletWork
   @override
   Widget build(BuildContext context) {
     final escrowGigsAsync = ref.watch(studentEscrowGigsProvider);
+    final selectedSprintGig = ref.watch(selectedActiveSprintGigProvider);
     final ledgerAsync = ref.watch(studentLedgerProvider);
     final profileAsync = ref.watch(studentProfileStreamProvider);
     final userProfile = ref.watch(userProfileProvider).value;
 
-    final gigs = escrowGigsAsync.value ?? [];
+    final firestoreGigs = escrowGigsAsync.value ?? [];
+    final gigs = [
+      ...firestoreGigs,
+      if (selectedSprintGig != null && !firestoreGigs.any((g) => g.id == selectedSprintGig.id))
+        selectedSprintGig,
+    ];
     final ledger = ledgerAsync.value ?? [];
 
     final heldPaise = gigs

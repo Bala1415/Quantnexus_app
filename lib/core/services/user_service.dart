@@ -6,10 +6,12 @@ import 'auth_service.dart';
 /// Local session state so passing SkillTrace unlocks Projects immediately
 /// even if Firestore rules/indexes are still propagating.
 final localPassedSkillTraceProvider = StateProvider<Map<String, dynamic>?>((ref) => null);
+final localStudentPremiumProvider = StateProvider<bool>((ref) => false);
 
 final userProfileProvider = StreamProvider<AppUser?>((ref) {
   final authState = ref.watch(authStateProvider);
   final localPass = ref.watch(localPassedSkillTraceProvider);
+  final localPremium = ref.watch(localStudentPremiumProvider);
   final user = authState.value;
   if (user == null) {
     return Stream.value(null);
@@ -24,7 +26,18 @@ final userProfileProvider = StreamProvider<AppUser?>((ref) {
 
     final data = doc.data();
     final emailLower = user.email?.toLowerCase();
-    final isPresetAdmin = emailLower == 'admin@quantnexs.com' || emailLower == 'admin@quantnexus.com';
+    final isPresetAdmin = emailLower == 'admin@quantnexus.com' || emailLower == 'admin@quantnexs.com';
+
+    String? resolvedStaffRole = staffRoleClaim ?? (data?['staffRole'] as String?);
+    if (resolvedStaffRole == null && emailLower != null && emailLower.isNotEmpty) {
+      try {
+        final inviteSnap = await firestore.collection('staff_invites').doc(emailLower).get();
+        if (inviteSnap.exists && inviteSnap.data()?['status'] != 'REVOKED') {
+          resolvedStaffRole = inviteSnap.data()?['staffRole'] as String?;
+        }
+      } catch (_) {}
+    }
+
     final effectiveData = isPresetAdmin
         ? <String, dynamic>{
             'role': 'admin',
@@ -32,7 +45,13 @@ final userProfileProvider = StreamProvider<AppUser?>((ref) {
             'email': user.email,
             ...?data,
           }
-        : data;
+        : (resolvedStaffRole != null
+            ? <String, dynamic>{
+                ...?data,
+                'role': 'admin',
+                'staffRole': resolvedStaffRole,
+              }
+            : data);
     bool hasPassedSkillTrace = (effectiveData?['hasPassedSkillTrace'] == true) || (localPass?['passed'] == true);
     final role = effectiveData?['role'] as String? ?? 'unknown';
 
@@ -58,8 +77,9 @@ final userProfileProvider = StreamProvider<AppUser?>((ref) {
     return AppUser.fromMap(
       user.uid,
       effectiveData,
-      staffRoleClaim: staffRoleClaim,
+      staffRoleClaim: resolvedStaffRole,
       hasPassedSkillTrace: hasPassedSkillTrace,
+      isPremiumOverride: localPremium,
     );
   });
 });
@@ -198,6 +218,8 @@ class UserService {
     await _firestore.collection('users').doc(uid).set(
       {
         'role': 'admin',
+        'status': 'PENDING_STAFF_APPROVAL',
+        'staffApproved': false,
         'phone': phone,
         if (email != null && email.isNotEmpty) 'email': email,
         if (name != null && name.isNotEmpty) 'name': name,
@@ -217,6 +239,13 @@ class UserService {
     await _firestore.collection('users').doc(uid).update({
       'seenCompanyGuide': true,
     });
+  }
+
+  Future<void> upgradeStudentToPremium(String uid) async {
+    await _firestore.collection('users').doc(uid).set({
+      'studentPlan': 'premium',
+      'premiumUpgradedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<void> recordMockPassedSkillTrace(String uid) async {

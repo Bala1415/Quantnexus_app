@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/user_service.dart';
 
 class StaffPendingScreen extends ConsumerWidget {
   const StaffPendingScreen({super.key});
@@ -84,11 +85,12 @@ class StaffPendingScreen extends ConsumerWidget {
                   height: 48,
                   child: OutlinedButton.icon(
                     onPressed: () async {
-                      // Force refresh token to detect new claims
+                      // Force refresh token & Firestore profile to detect new approval
                       final user = ref.read(authServiceProvider).currentUser;
                       if (user != null) {
                         await user.getIdTokenResult(true);
                       }
+                      ref.invalidate(userProfileProvider);
                     },
                     icon: const Icon(Icons.refresh, color: AppColors.teal),
                     label: const Text('Check Approval Status',

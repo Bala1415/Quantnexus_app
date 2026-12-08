@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme.dart';
 import '../../../core/models/gig_model.dart';
+import '../../../core/services/ai_mentor_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/gig_service.dart';
+import '../../../core/services/user_service.dart';
 
 class StudentSprintScreen extends ConsumerStatefulWidget {
   const StudentSprintScreen({super.key});
@@ -22,6 +24,10 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
   final TextEditingController _chatMsgCtrl = TextEditingController();
   bool _isSendingMsg = false;
 
+  final TextEditingController _aiDoubtCtrl = TextEditingController();
+  bool _isAskingAi = false;
+  final List<Map<String, String>> _aiDoubtHistory = [];
+
   bool _isRunningPrecheck = false;
   bool _isSubmittingGate = false;
   Map<String, dynamic>? _localPrecheckResult;
@@ -31,6 +37,7 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
   void dispose() {
     _checkinNoteCtrl.dispose();
     _chatMsgCtrl.dispose();
+    _aiDoubtCtrl.dispose();
     super.dispose();
   }
 
@@ -168,6 +175,10 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
               _buildDeliverablesCard(gig, checklist, evidenceMap),
               const SizedBox(height: 16),
 
+              // 3b. Premium AI Project Doubt Assistant
+              _buildAiDoubtAssistantCard(gig, checklist),
+              const SizedBox(height: 16),
+
               // 4. Daily Check-in Card
               _buildDailyCheckinCard(gig.id, studentUid),
               const SizedBox(height: 16),
@@ -181,11 +192,171 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
               const SizedBox(height: 16),
 
               // 7. AI Pre-check Card & Submit Button
-              _buildPreCheckAndSubmitCard(gig, allCompleted),
+              _buildPreCheckAndSubmitCard(gig, allCompleted, checklist, evidenceMap),
               const SizedBox(height: 32),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildAiDoubtAssistantCard(GigModel gig, List<String> checklist) {
+    final isPremium = (ref.watch(userProfileProvider).value?.isPremium == true) ||
+        ref.watch(localStudentPremiumProvider);
+
+    if (!isPremium) {
+      return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E2F5A),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.face_retouching_natural, color: Color(0xFF8DC63F), size: 24),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'AI Project Doubt Assistant (Premium)',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Upgrade to Premium to ask Aria AI any doubt about this project, understand deliverables, and get step-by-step debugging help.',
+              style: TextStyle(fontSize: 12, color: Colors.white70, height: 1.35),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton.icon(
+                onPressed: () async {
+                  final user = ref.read(authServiceProvider).currentUser;
+                  ref.read(localStudentPremiumProvider.notifier).state = true;
+                  if (user != null) {
+                    try {
+                      await ref.read(userServiceProvider).upgradeStudentToPremium(user.uid);
+                    } catch (_) {}
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text('Upgrade to Premium (₹199 / sem)', style: TextStyle(fontWeight: FontWeight.bold)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.teal,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.teal.withValues(alpha: 0.4), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: const BoxDecoration(color: Color(0xFF0E2F5A), shape: BoxShape.circle),
+                child: const Icon(Icons.face_retouching_natural, color: Color(0xFF8DC63F), size: 20),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Aria · AI Project Doubt Assistant', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+                    Text('Ask any doubt about the brief, stack, or checklist', style: TextStyle(fontSize: 12, color: Color(0xFF4A5670))),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: const Color(0xFFEEF7EF), borderRadius: BorderRadius.circular(8)),
+                child: const Text('PREMIUM', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2E7D32))),
+              ),
+            ],
+          ),
+          if (_aiDoubtHistory.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ..._aiDoubtHistory.map((item) => Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: AppColors.lightBlue, borderRadius: BorderRadius.circular(10)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('You: ${item['q']}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+                      const SizedBox(height: 4),
+                      Text('Aria AI: ${item['a']}', style: const TextStyle(fontSize: 12, color: Color(0xFF0E2F5A), height: 1.35)),
+                    ],
+                  ),
+                )),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _aiDoubtCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Ask a doubt about this project...',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  onPressed: _isAskingAi
+                      ? null
+                      : () async {
+                          final q = _aiDoubtCtrl.text.trim();
+                          if (q.isEmpty) return;
+                          setState(() => _isAskingAi = true);
+                          final ans = await ref.read(aiMentorServiceProvider).askProjectDoubt(
+                                gigTitle: gig.title,
+                                gigBrief: gig.brief,
+                                checklist: checklist,
+                                track: gig.track,
+                                question: q,
+                              );
+                          if (mounted) {
+                            setState(() {
+                              _aiDoubtHistory.add({'q': q, 'a': ans});
+                              _aiDoubtCtrl.clear();
+                              _isAskingAi = false;
+                            });
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal, foregroundColor: Colors.white),
+                  child: _isAskingAi
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Ask AI', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -351,12 +522,17 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
                   color: Color(0xFF0E2F5A),
                 ),
               ),
-              Text(
-                '$completedCount of $totalItems deliverables verified (${(progressFraction * 100).toInt()}%)',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.teal,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '$completedCount/$totalItems verified (${(progressFraction * 100).toInt()}%)',
+                  textAlign: TextAlign.right,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.teal,
+                  ),
                 ),
               ),
             ],
@@ -830,6 +1006,16 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
             senderRole: 'student',
             text: text,
           );
+      ref.read(localSprintMessagesProvider(gigId).notifier).update((list) => [
+            {
+              'id': 'local_${DateTime.now().millisecondsSinceEpoch}',
+              'senderUid': studentUid,
+              'senderName': 'Student Intern',
+              'senderRole': 'student',
+              'text': text,
+            },
+            ...list,
+          ]);
       _chatMsgCtrl.clear();
     } catch (e) {
       if (mounted) {
@@ -1015,7 +1201,12 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
     );
   }
 
-  Widget _buildPreCheckAndSubmitCard(GigModel gig, bool allCompleted) {
+  Widget _buildPreCheckAndSubmitCard(
+    GigModel gig,
+    bool allCompleted,
+    List<String> checklist,
+    Map<int, Map<String, dynamic>> evidenceMap,
+  ) {
     final precheckAsync = ref.watch(sprintPrecheckProvider(gig.id));
     final precheckData = _localPrecheckResult ?? precheckAsync.value;
     final hasPrecheck = precheckData != null;
@@ -1198,7 +1389,11 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
                         _precheckError = null;
                       });
                       try {
-                        final res = await ref.read(gigServiceProvider).runPrecheck(gig.id);
+                        final res = await ref.read(gigServiceProvider).runPrecheck(
+                              gig.id,
+                              checklist: checklist,
+                              evidenceMap: evidenceMap,
+                            );
                         if (mounted) {
                           setState(() => _localPrecheckResult = res);
                         }
@@ -1232,8 +1427,36 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
                           _precheckError = null;
                         });
                         try {
-                          final res = await ref.read(gigServiceProvider).submitGigForGate(gig.id);
+                          final res = await ref.read(gigServiceProvider).submitGigForGate(
+                                gig.id,
+                                checklist: checklist,
+                                evidenceMap: evidenceMap,
+                              );
                           final route = res['route']?.toString() ?? '';
+                          if (route == 'SUBMITTED') {
+                            ref.read(selectedActiveSprintGigProvider.notifier).state = GigModel(
+                              id: gig.id,
+                              clientOrgId: gig.clientOrgId,
+                              clientOrgName: gig.clientOrgName,
+                              clientType: gig.clientType,
+                              title: gig.title,
+                              brief: gig.brief,
+                              checklist: gig.checklist,
+                              bountyPaise: gig.bountyPaise,
+                              feePaise: gig.feePaise,
+                              gstPaise: gig.gstPaise,
+                              track: gig.track,
+                              effortHours: gig.effortHours,
+                              duration: gig.duration,
+                              state: 'SUBMITTED',
+                              studentUid: gig.studentUid,
+                              countsTowardCertificate: gig.countsTowardCertificate,
+                              certificateHours: gig.certificateHours,
+                              matchScore: gig.matchScore,
+                              reasons: gig.reasons,
+                              deadline: gig.deadline,
+                            );
+                          }
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -1388,6 +1611,11 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
                       child: OutlinedButton(
                         onPressed: () async {
                           await ref.read(gigServiceProvider).removeEvidence(gigId: gigId, itemIndex: itemIndex);
+                          ref.read(localSprintEvidenceProvider(gigId).notifier).update((m) {
+                            final next = Map<int, Map<String, dynamic>>.from(m);
+                            next.remove(itemIndex);
+                            return next;
+                          });
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
                         style: OutlinedButton.styleFrom(
@@ -1416,6 +1644,17 @@ class _StudentSprintScreenState extends ConsumerState<StudentSprintScreen> {
                                 url: text,
                                 note: noteCtrl.text.trim(),
                               );
+                          ref.read(localSprintEvidenceProvider(gigId).notifier).update((m) {
+                            return {
+                              ...m,
+                              itemIndex: {
+                                'itemIndex': itemIndex,
+                                'type': evidenceType,
+                                'url': text,
+                                'note': noteCtrl.text.trim(),
+                              },
+                            };
+                          });
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
                         style: ElevatedButton.styleFrom(

@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme.dart';
 import 'package:go_router/go_router.dart';
@@ -81,137 +80,122 @@ class AppShell extends ConsumerWidget {
           children: [
             Column(
               children: [
-                // Top Bar with solid teal extending into status bar and SafeArea pushing content below notification icons
+                // Unified Modern Top Header (no raw phone number bar)
                 Container(
-                  color: AppColors.teal,
+                  color: Colors.white,
                   child: SafeArea(
                     bottom: false,
                     left: true,
                     right: true,
-                    child: SizedBox(
-                      height: 48,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () =>
-                                  launchUrl(Uri.parse('tel:+918925661217')),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.phone,
-                                        color: Colors.white, size: 18),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      '+91 89256 61217',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                      ),
+                    child: Container(
+                      height: 62,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          bottom: BorderSide(color: AppColors.teal, width: 3),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => context.go('/home'),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.asset(
+                                    'assets/brand/taskpulse-logo.png',
+                                    height: 34,
+                                    width: 34,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.bolt,
+                                      color: AppColors.teal,
+                                      size: 28,
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () async {
-                                if (userProfile != null) {
-                                  await ref.read(authServiceProvider).signOut();
-                                  if (context.mounted) {
-                                    context.go('/home');
-                                  }
-                                } else {
-                                  context.go('/login');
-                                }
-                              },
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 8),
-                                child: Text(
-                                  userProfile != null ? 'SIGN OUT' : 'SIGN IN',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.5,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Header (70 px)
-                Container(
-                  height: 70,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(
-                        bottom: BorderSide(color: AppColors.teal, width: 4)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => context.go('/home'),
-                        child: Image.asset(
-                          'assets/brand/quantnexs-logo.png',
-                          height: 42,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const Text(
-                            'QuantNexs',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.teal,
+                                const SizedBox(width: 8),
+                                RichText(
+                                  text: const TextSpan(
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: 'Task',
+                                        style: TextStyle(color: Color(0xFF0E2F5A)),
+                                      ),
+                                      TextSpan(
+                                        text: 'Pulse',
+                                        style: TextStyle(color: AppColors.teal),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          if (roleLabel != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: BoxDecoration(
-                                color: AppColors.lightBlue,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                    color:
-                                        AppColors.teal.withValues(alpha: 0.5)),
-                              ),
-                              child: Text(
-                                roleLabel,
-                                style: const TextStyle(
-                                  color: AppColors.teal,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (roleLabel != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 5),
+                                  margin: const EdgeInsets.only(right: 4),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.lightBlue,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: AppColors.teal.withValues(alpha: 0.4)),
+                                  ),
+                                  child: Text(
+                                    roleLabel,
+                                    style: const TextStyle(
+                                      color: AppColors.teal,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
+                              IconButton(
+                                tooltip: userProfile != null ? 'Sign out' : 'Sign in',
+                                icon: Icon(
+                                  userProfile != null ? Icons.logout : Icons.login,
+                                  color: const Color(0xFF0E2F5A),
+                                  size: 22,
+                                ),
+                                onPressed: () async {
+                                  if (userProfile != null) {
+                                    await ref.read(authServiceProvider).signOut();
+                                    if (context.mounted) {
+                                      context.go('/login');
+                                    }
+                                  } else {
+                                    context.go('/login');
+                                  }
+                                },
                               ),
-                            ),
-                          IconButton(
-                            icon: Icon(menuOpen ? Icons.close : Icons.menu,
-                                color: AppColors.teal, size: 32),
-                            onPressed: () => ref
-                                .read(menuOpenProvider.notifier)
-                                .state = !menuOpen,
+                              IconButton(
+                                tooltip: 'Menu',
+                                icon: Icon(menuOpen ? Icons.close : Icons.menu,
+                                    color: AppColors.teal, size: 28),
+                                onPressed: () => ref
+                                    .read(menuOpenProvider.notifier)
+                                    .state = !menuOpen,
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
                 // Body

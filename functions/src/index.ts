@@ -735,3 +735,9 @@ export {
   downloadMyData,
   deleteMyAccount
 } from './privacy_engine';
+
+// AI Mentor, Test Analysis & Project Doubt Assistant exports
+export {
+  analyzeSkillTraceAssessment,
+  askProjectDoubt
+} from './ai_mentor_engine';

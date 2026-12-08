@@ -181,6 +181,10 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                     if (currentRole == 'support') _buildSupportSection(),
 
                     const SizedBox(height: 20),
+                    // 2b. Live Company <-> Student Project Sync
+                    _buildProjectAssignmentsSync(),
+
+                    const SizedBox(height: 20),
                     // 3. Students Directory (viewable by all staff, CSV export limited to super_admin & operations)
                     _buildStudentsDirectory(canExportStudents),
                   ],
@@ -225,13 +229,142 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
               child: ElevatedButton.icon(
                 onPressed: _showInviteStaffDialog,
                 icon: const Icon(Icons.person_add),
-                label: const Text('Assign Staff Role'),
+                label: const Text('Add / Invite Admin'),
                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal, foregroundColor: Colors.white),
               ),
             ),
           ],
         ),
+        const SizedBox(height: 16),
+        _buildStaffRequestsAndTeamCard(),
       ],
+    );
+  }
+
+  Widget _buildStaffRequestsAndTeamCard() {
+    final staffUsers = ref.watch(adminStaffUsersStreamProvider).value ?? [];
+    final staffInvites = ref.watch(adminStaffInvitesStreamProvider).value ?? [];
+
+    final pending = staffUsers.where((u) => u['staffRole'] == null || u['status'] == 'PENDING_STAFF_APPROVAL').toList();
+    final approved = staffUsers.where((u) => u['staffRole'] != null && u['status'] != 'PENDING_STAFF_APPROVAL').toList();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Staff Requests & Admin Team', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+              if (pending.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF4DB), borderRadius: BorderRadius.circular(10)),
+                  child: Text('${pending.length} pending', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF8A5A00))),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (pending.isEmpty)
+            const Text('No pending admin signup requests.', style: TextStyle(fontSize: 12, color: Color(0xFF4A5670)))
+          else
+            ...pending.map((req) {
+              final uid = req['uid']?.toString() ?? '';
+              final name = req['name']?.toString() ?? 'Staff Applicant';
+              final email = req['email']?.toString() ?? req['phone']?.toString() ?? uid;
+              String chosenRole = 'operations';
+
+              return StatefulBuilder(
+                builder: (ctx, setRow) => Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBF2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF2A33A)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$name ($email)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0E2F5A))),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButton<String>(
+                              value: chosenRole,
+                              isExpanded: true,
+                              isDense: true,
+                              items: _allRoles.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 12)))).toList(),
+                              onChanged: (v) => setRow(() => chosenRole = v ?? 'operations'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            onPressed: () async {
+                              await ref.read(adminServiceProvider).setStaffRole(uid, chosenRole);
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Approved $name as $chosenRole'), backgroundColor: const Color(0xFF2E7D32)),
+                                );
+                              }
+                            },
+                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2E7D32), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                            child: const Text('Approve', style: TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton(
+                            onPressed: () async {
+                              await ref.read(adminServiceProvider).rejectStaffRequest(uid);
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('Rejected $name'), backgroundColor: const Color(0xFFA3360D)),
+                                );
+                              }
+                            },
+                            style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFA3360D), side: const BorderSide(color: Color(0xFFA3360D)), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                            child: const Text('Reject', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          if (approved.isNotEmpty || staffInvites.isNotEmpty) ...[
+            const Divider(height: 20),
+            const Text('Active & Invited Admins', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+            const SizedBox(height: 6),
+            ...approved.map((a) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: Text('${a['name'] ?? a['email'] ?? a['uid']}', style: const TextStyle(fontSize: 12))),
+                      Text('${a['staffRole']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.teal)),
+                    ],
+                  ),
+                )),
+            ...staffInvites.map((inv) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: Text('${inv['email']} (Invited)', style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670)))),
+                      Text('${inv['staffRole']}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.teal)),
+                    ],
+                  ),
+                )),
+          ],
+        ],
+      ),
     );
   }
 
@@ -436,6 +569,90 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
     );
   }
 
+  Widget _buildProjectAssignmentsSync() {
+    final gigs = ref.watch(adminAllGigsStreamProvider).value ?? [];
+    final apps = ref.watch(adminAllApplicationsStreamProvider).value ?? [];
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Project Sync (Company ↔ Student)',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Real-time view of every posted project, committed student, and pending applications.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF4A5670)),
+          ),
+          const SizedBox(height: 12),
+          if (gigs.isEmpty && apps.isEmpty)
+            const Text('No synced projects or applications yet.', style: TextStyle(fontSize: 13, color: Color(0xFF4A5670)))
+          else ...[
+            ...gigs.take(15).map((g) {
+              final title = g['title']?.toString() ?? 'Project';
+              final company = g['clientOrgName']?.toString() ?? 'Partner Company';
+              final student = (g['resolvedStudentName']?.toString().isNotEmpty == true)
+                  ? g['resolvedStudentName'].toString()
+                  : (g['studentUid']?.toString() ?? 'Unassigned (Open)');
+              final state = g['state']?.toString() ?? 'FUNDED';
+              final bounty = ((g['bountyPaise'] as num?)?.toInt() ?? 0) ~/ 100;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0E2F5A))),
+                          const SizedBox(height: 3),
+                          Text('Company: $company · ₹$bounty', style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670))),
+                          Text('Student: $student', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.teal)),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: AppColors.lightBlue, borderRadius: BorderRadius.circular(8)),
+                      child: Text(state, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.teal)),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            if (apps.isNotEmpty) ...[
+              const Divider(height: 20),
+              Text('Recent Applications (${apps.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+              const SizedBox(height: 6),
+              ...apps.take(8).map((a) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '• ${a['studentUid']} → Gig ${a['gigId']} (${a['status'] ?? 'APPLIED'})',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670)),
+                    ),
+                  )),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildStudentsDirectory(bool canExport) {
     final students = (ref.watch(adminStudentsStreamProvider).value ?? []).where((s) {
       if (_studentQuery.isEmpty) return true;
@@ -511,18 +728,25 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
   }
 
   void _showInviteStaffDialog() {
-    final uidCtrl = TextEditingController();
+    final inputCtrl = TextEditingController();
     String selected = 'operations';
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Assign Staff Role'),
+          title: const Text('Add / Invite Admin'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: uidCtrl, decoration: const InputDecoration(labelText: 'User UID *', border: OutlineInputBorder())),
+              TextField(
+                controller: inputCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Admin Email or User UID *',
+                  hintText: 'e.g. ops@quantnexus.com',
+                  border: OutlineInputBorder(),
+                ),
+              ),
               const SizedBox(height: 12),
               DropdownButton<String>(
                 value: selected,
@@ -535,12 +759,23 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal, foregroundColor: Colors.white),
               onPressed: () async {
-                if (uidCtrl.text.trim().isEmpty) return;
-                await ref.read(adminServiceProvider).setStaffRole(uidCtrl.text.trim(), selected);
+                final val = inputCtrl.text.trim();
+                if (val.isEmpty) return;
+                if (val.contains('@')) {
+                  await ref.read(adminServiceProvider).inviteAdminByEmail(val, selected);
+                } else {
+                  await ref.read(adminServiceProvider).setStaffRole(val, selected);
+                }
                 if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Admin access ($selected) granted for $val'), backgroundColor: const Color(0xFF2E7D32)),
+                  );
+                }
               },
-              child: const Text('Assign'),
+              child: const Text('Add Admin'),
             ),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/theme.dart';
+import '../../../core/services/ai_mentor_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/skilltrace_service.dart';
 import '../../../core/services/user_service.dart';
@@ -29,6 +30,8 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
   bool _isReviewingTask = false;
   int? _taskScore;
   String? _taskFeedback;
+  String? _aiAnalysis;
+  bool _showUpgradeChoice = false;
 
   // Step 4: AI interview
   bool _interviewConsent = false;
@@ -131,23 +134,35 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     });
   }
 
-  // --- Step 3: Get AI Review ---
+  // --- Step 3: Get AI Analysis & Review ---
   Future<void> _getAiReview() async {
     final text = _taskTextCtrl.text.trim();
     if (text.isEmpty) return;
 
     setState(() => _isReviewingTask = true);
-    final review = await ref.read(skillTraceServiceProvider).reviewSkillTask(
-          attemptId: _attemptId ?? 'attempt',
-          text: text,
-          track: _selectedTrack ?? 'Coding and APIs',
+    final track = _selectedTrack ?? 'Coding and APIs';
+    final questions = SkillTraceService.localTrackQuestions[track] ?? SkillTraceService.localTrackQuestions['Coding and APIs']!;
+    int aptCorrect = 0;
+    for (final q in questions) {
+      if (_aptitudeAnswers[q.id] == SkillTraceService.localCorrectIndices[q.id]) {
+        aptCorrect++;
+      }
+    }
+
+    final analysis = await ref.read(aiMentorServiceProvider).analyzeSkillTraceAssessment(
+          track: track,
+          taskPrompt: SkillTraceService.localTaskPrompts[track] ?? '',
+          taskText: text,
+          aptitudeCorrect: aptCorrect,
+          aptitudeTotal: questions.length,
         );
 
     if (mounted) {
       setState(() {
         _isReviewingTask = false;
-        _taskScore = review['score'] as int?;
-        _taskFeedback = review['feedback'] as String?;
+        _taskScore = (analysis['taskScore'] as num?)?.toInt() ?? 22;
+        _taskFeedback = analysis['feedback']?.toString();
+        _aiAnalysis = analysis['aiAnalysis']?.toString();
       });
     }
   }
@@ -257,20 +272,46 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     );
   }
 
-  // --- Step 4 -> 5: Finalize ---
-  Future<void> _finishAssessment() async {
+  // --- Step 3.5 / Step 4 -> 5: Finalize ---
+  Future<void> _finishAssessment({bool isFreeTier = false}) async {
     final user = ref.read(authServiceProvider).currentUser;
     if (user == null) return;
 
     setState(() => _isFinalizing = true);
+
+    final track = _selectedTrack ?? 'Coding and APIs';
+    final questions = SkillTraceService.localTrackQuestions[track] ?? SkillTraceService.localTrackQuestions['Coding and APIs']!;
+    int aptCorrect = 0;
+    for (final q in questions) {
+      if (_aptitudeAnswers[q.id] == SkillTraceService.localCorrectIndices[q.id]) {
+        aptCorrect++;
+      }
+    }
+
+    // Ensure AI analysis runs before final evaluation
+    final aiRes = await ref.read(aiMentorServiceProvider).analyzeSkillTraceAssessment(
+          track: track,
+          taskPrompt: SkillTraceService.localTaskPrompts[track] ?? '',
+          taskText: _taskTextCtrl.text.trim(),
+          aptitudeCorrect: aptCorrect,
+          aptitudeTotal: questions.length,
+          interviewDurations: _interviewDurations,
+          isPremium: !isFreeTier,
+        );
+    final analyzedTaskScore = _taskScore ?? (aiRes['taskScore'] as num?)?.toInt() ?? 22;
+    final analyzedFeedback = _taskFeedback ?? aiRes['feedback']?.toString() ?? 'Analyzed by SkillTrace AI.';
+    final analyzedSummary = aiRes['aiAnalysis']?.toString() ?? _aiAnalysis;
+
     final res = await ref.read(skillTraceServiceProvider).finalizeAssessment(
           uid: user.uid,
           attemptId: _attemptId ?? 'attempt',
-          track: _selectedTrack ?? 'Coding and APIs',
+          track: track,
           aptitudeAnswers: _aptitudeAnswers,
           taskText: _taskTextCtrl.text.trim(),
-          taskScore: _taskScore ?? 22,
-          taskFeedback: _taskFeedback ?? 'Solid technical fundamentals.',
+          taskScore: analyzedTaskScore,
+          taskFeedback: analyzedFeedback,
+          aiAnalysis: analyzedSummary,
+          isFreeTier: isFreeTier,
           audioPaths: _interviewAudio.values.toList(),
           audioDurations: _interviewDurations,
         );
@@ -279,7 +320,7 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
       ref.read(localPassedSkillTraceProvider.notifier).state = {
         'passed': true,
         'score': res.totalScore,
-        'track': _selectedTrack ?? 'Coding and APIs',
+        'track': track,
       };
       ref.invalidate(userProfileProvider);
     }
@@ -287,6 +328,7 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     if (mounted) {
       setState(() {
         _isFinalizing = false;
+        _showUpgradeChoice = false;
         _result = res;
         _currentStep = 5; // Result Screen
       });
@@ -295,7 +337,19 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_showUpgradeChoice) {
+          setState(() => _showUpgradeChoice = false);
+        } else if (_currentStep > 1 && _currentStep < 5) {
+          setState(() => _currentStep--);
+        } else {
+          context.go('/student/home');
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -328,7 +382,8 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
                         ],
                         if (_currentStep == 1) _buildStep1Track(),
                         if (_currentStep == 2) _buildStep2Aptitude(),
-                        if (_currentStep == 3) _buildStep3SkillTask(),
+                        if (_currentStep == 3 && !_showUpgradeChoice) _buildStep3SkillTask(),
+                        if (_currentStep == 3 && _showUpgradeChoice) _buildStep35UpgradeChoice(),
                         if (_currentStep == 4) _buildStep4Interview(),
                         if (_currentStep == 5 && _result != null) _buildStep5Result(),
                       ],
@@ -337,6 +392,7 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
                 ),
               ),
             ),
+      ),
     );
   }
 
@@ -675,14 +731,164 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
         SizedBox(
           height: 48,
           child: ElevatedButton(
-            onPressed: _taskScore != null ? () => setState(() => _currentStep = 4) : null,
+            onPressed: _taskScore != null
+                ? () {
+                    final isPremium = ref.read(userProfileProvider).value?.isPremium == true ||
+                        ref.read(localStudentPremiumProvider);
+                    setState(() {
+                      if (isPremium) {
+                        _currentStep = 4;
+                      } else {
+                        _showUpgradeChoice = true;
+                      }
+                    });
+                  }
+                : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.teal,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: const Text('Continue to AI Interview',
+            child: const Text('Continue',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // --- Step 3.5 UI: Free vs Premium Upgrade Choice ---
+  Widget _buildStep35UpgradeChoice() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Choose Your Learning & Assessment Path',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'You completed the Aptitude & Verbal/Skill tests. Continue with the Free version to access projects, or upgrade to Premium for AI Avatar training and in-project AI doubt solving.',
+          style: TextStyle(fontSize: 13, color: Color(0xFF4A5670), height: 1.4),
+        ),
+        if (_aiAnalysis != null) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.lightBlue,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.teal.withValues(alpha: 0.3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('AI Pre-Evaluation Analysis', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.teal)),
+                const SizedBox(height: 4),
+                Text(_aiAnalysis!, style: const TextStyle(fontSize: 13, color: Color(0xFF0E2F5A))),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 18),
+
+        // Premium Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0E2F5A),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Premium AI Track', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(color: const Color(0xFF8DC63F), borderRadius: BorderRadius.circular(12)),
+                    child: const Text('₹199 / sem', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text('• Predefined AI Avatar Interview & Voice Training', style: TextStyle(fontSize: 13, color: Colors.white)),
+              const SizedBox(height: 4),
+              const Text('• 24×7 AI Project Doubt Assistant inside Sprint Workspace', style: TextStyle(fontSize: 13, color: Colors.white)),
+              const SizedBox(height: 4),
+              const Text('• Deep Gemini AI feedback on every submission', style: TextStyle(fontSize: 13, color: Colors.white)),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: _isFinalizing
+                      ? null
+                      : () async {
+                          final user = ref.read(authServiceProvider).currentUser;
+                          ref.read(localStudentPremiumProvider.notifier).state = true;
+                          if (user != null) {
+                            try {
+                              await ref.read(userServiceProvider).upgradeStudentToPremium(user.uid);
+                            } catch (_) {}
+                          }
+                          if (mounted) {
+                            setState(() {
+                              _showUpgradeChoice = false;
+                              _currentStep = 4;
+                            });
+                          }
+                        },
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Upgrade to Premium & Start Avatar Interview', style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.teal,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Free Card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Free Version', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+              const SizedBox(height: 6),
+              const Text(
+                'Evaluate your Aptitude + Verbal/Skill tests and go straight to the Projects page (without AI Avatar training or in-sprint AI doubt solver).',
+                style: TextStyle(fontSize: 13, color: Color(0xFF4A5670), height: 1.35),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: _isFinalizing ? null : () => _finishAssessment(isFreeTier: true),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF0E2F5A),
+                    side: const BorderSide(color: AppColors.teal, width: 1.5),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: _isFinalizing
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Continue with Free → Projects', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -699,8 +905,63 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Predefined AI Interviewer Avatar Template Card (Premium)
+        Container(
+          padding: const EdgeInsets.all(16),
+          margin: const EdgeInsets.only(bottom: 18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF0E2F5A), Color(0xFF0A7C80)]),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.15),
+                  border: Border.all(
+                    color: _recordingQuestionIndex != null ? const Color(0xFF8DC63F) : Colors.white54,
+                    width: 3,
+                  ),
+                ),
+                child: const Icon(Icons.face_retouching_natural, size: 36, color: Colors.white),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'Aria · AI Avatar Coach',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: const Color(0xFF8DC63F), borderRadius: BorderRadius.circular(8)),
+                          child: const Text('PREMIUM', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _recordingQuestionIndex != null
+                          ? 'Listening to your answer... Speak clearly for 3–60s.'
+                          : 'Predefined interview avatar ready. Record each answer to receive AI coaching & scoring.',
+                      style: const TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         const Text(
-          'AI Interview (30 Points)',
+          'AI Avatar Interview (30 Points)',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
         ),
         const SizedBox(height: 6),
@@ -879,14 +1140,25 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
               const Divider(height: 24),
               _buildBreakdownRow('Aptitude', '${r.aptitudeScore} / 40'),
               const SizedBox(height: 12),
-              _buildBreakdownRow('Skill Task', '${r.taskScore} / 30'),
+              _buildBreakdownRow('Skill / Verbal Task', '${r.taskScore} / 30'),
               if (r.feedback != null && r.feedback!.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text('"${r.feedback}"',
                     style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF4A5670))),
               ],
+              if (r.aiAnalysis != null && r.aiAnalysis!.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: AppColors.lightBlue, borderRadius: BorderRadius.circular(8)),
+                  child: Text('AI Analysis: ${r.aiAnalysis}', style: const TextStyle(fontSize: 12, color: Color(0xFF0E2F5A))),
+                ),
+              ],
               const SizedBox(height: 12),
-              _buildBreakdownRow('AI Interview', '${r.interviewScore} / 30'),
+              _buildBreakdownRow(
+                r.isFreeTier ? 'AI Avatar Interview (Free Tier)' : 'AI Avatar Interview',
+                r.isFreeTier ? 'Skipped' : '${r.interviewScore} / 30',
+              ),
             ],
           ),
         ),

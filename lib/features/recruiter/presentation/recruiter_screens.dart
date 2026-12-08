@@ -1,7 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/recruiter_service.dart';
+import '../../../core/services/user_service.dart';
 import '../../verify/presentation/verify_screen.dart';
 
 class RecruiterSearchScreen extends ConsumerStatefulWidget {
@@ -48,6 +51,76 @@ class _RecruiterSearchScreenState extends ConsumerState<RecruiterSearchScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _openPostProjectDialog() {
+    final titleCtrl = TextEditingController();
+    final briefCtrl = TextEditingController();
+    final bountyCtrl = TextEditingController(text: '3000');
+    String track = _tracks[1];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Post Project to Student Feed'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Project Title *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: briefCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Brief *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: bountyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Bounty (₹)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                DropdownButton<String>(
+                  value: track,
+                  isExpanded: true,
+                  items: _tracks.where((t) => t != 'All').map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                  onChanged: (v) => setDlg(() => track = v ?? 'Coding'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal, foregroundColor: Colors.white),
+              onPressed: () async {
+                if (titleCtrl.text.trim().isEmpty) return;
+                final user = ref.read(authServiceProvider).currentUser;
+                final profile = ref.read(userProfileProvider).value;
+                final bountyPaise = (int.tryParse(bountyCtrl.text.trim()) ?? 3000) * 100;
+                await FirebaseFirestore.instance.collection('gigs').add({
+                  'clientOrgId': user?.uid ?? 'recruiter_org',
+                  'clientOrgName': profile?.name ?? 'Recruiter Partner',
+                  'clientType': 'Recruiter Sponsored',
+                  'title': titleCtrl.text.trim(),
+                  'brief': briefCtrl.text.trim(),
+                  'checklist': ['Complete core deliverable', 'Submit test/demo link'],
+                  'bountyPaise': bountyPaise,
+                  'feePaise': (bountyPaise * 0.2).round(),
+                  'gstPaise': (bountyPaise * 0.2 * 0.18).round(),
+                  'track': track,
+                  'effortHours': 10,
+                  'duration': '5 days',
+                  'state': 'FUNDED',
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Project posted live to Student feed!'), backgroundColor: Color(0xFF2E7D32)),
+                  );
+                }
+              },
+              child: const Text('Publish Live'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _openFilterSheet() {
@@ -206,11 +279,22 @@ class _RecruiterSearchScreenState extends ConsumerState<RecruiterSearchScreen> {
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _openFilterSheet,
-                  icon: const Icon(Icons.tune, size: 18, color: AppColors.teal),
-                  label: const Text('Filters', style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.bold)),
-                  style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.teal)),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _openPostProjectDialog,
+                      icon: const Icon(Icons.add, size: 18, color: AppColors.teal),
+                      label: const Text('Post', style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.teal)),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      onPressed: _openFilterSheet,
+                      icon: const Icon(Icons.tune, size: 18, color: AppColors.teal),
+                      label: const Text('Filters', style: TextStyle(color: AppColors.teal, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.teal)),
+                    ),
+                  ],
                 ),
               ],
             ),

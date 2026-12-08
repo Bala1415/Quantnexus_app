@@ -22,6 +22,8 @@ class SkillTraceResult {
   final int taskScore;
   final int interviewScore;
   final String? feedback;
+  final String? aiAnalysis;
+  final bool isFreeTier;
   final DateTime retakeOpensAt;
 
   SkillTraceResult({
@@ -31,6 +33,8 @@ class SkillTraceResult {
     required this.taskScore,
     required this.interviewScore,
     this.feedback,
+    this.aiAnalysis,
+    this.isFreeTier = false,
     required this.retakeOpensAt,
   });
 }
@@ -370,6 +374,8 @@ class SkillTraceService {
     required String taskText,
     required int taskScore,
     required String taskFeedback,
+    String? aiAnalysis,
+    bool isFreeTier = false,
     required List<String> audioPaths,
     Map<int, int> audioDurations = const {},
   }) async {
@@ -386,33 +392,36 @@ class SkillTraceService {
 
     final aptitudeScore = Math.min(40, (40 * correctCount / 3).round());
 
-    // Verify voice recordings by checking audio file validity & speaking duration
     int interviewScore = 0;
-    for (int i = 0; i < audioPaths.length; i++) {
-      final path = audioPaths[i];
-      final durSec = audioDurations[i] ?? 5;
-      bool hasValidAudio = path.startsWith('simulated_audio_');
-      if (!hasValidAudio) {
-        try {
-          final f = File(path);
-          if (f.existsSync() && f.lengthSync() > 1500) {
-            hasValidAudio = true;
+    if (!isFreeTier) {
+      for (int i = 0; i < audioPaths.length; i++) {
+        final path = audioPaths[i];
+        final durSec = audioDurations[i] ?? 5;
+        bool hasValidAudio = path.startsWith('simulated_audio_');
+        if (!hasValidAudio) {
+          try {
+            final f = File(path);
+            if (f.existsSync() && f.lengthSync() > 1500) {
+              hasValidAudio = true;
+            }
+          } catch (_) {}
+        }
+        if (hasValidAudio && durSec >= 3) {
+          if (durSec >= 15) {
+            interviewScore += 10;
+          } else if (durSec >= 8) {
+            interviewScore += 9;
+          } else {
+            interviewScore += 7;
           }
-        } catch (_) {}
-      }
-      if (hasValidAudio && durSec >= 3) {
-        if (durSec >= 15) {
-          interviewScore += 10;
-        } else if (durSec >= 8) {
-          interviewScore += 9;
-        } else {
-          interviewScore += 7;
         }
       }
+      interviewScore = Math.min(30, interviewScore);
     }
-    interviewScore = Math.min(30, interviewScore);
 
-    final totalScore = aptitudeScore + taskScore + interviewScore;
+    final totalScore = isFreeTier
+        ? Math.min(100, (((aptitudeScore + taskScore) / 70.0) * 100).round())
+        : (aptitudeScore + taskScore + interviewScore);
     final passed = totalScore >= 75;
 
     final attemptDoc = {
@@ -422,6 +431,8 @@ class SkillTraceService {
       'aptitudeCorrect': correctCount,
       'taskPts': taskScore,
       'taskFeedback': taskFeedback,
+      if (aiAnalysis != null) 'aiAnalysis': aiAnalysis,
+      'isFreeTier': isFreeTier,
       'taskText': taskText,
       'interviewPts': interviewScore,
       'score': totalScore,
@@ -457,6 +468,8 @@ class SkillTraceService {
       taskScore: taskScore,
       interviewScore: interviewScore,
       feedback: taskFeedback,
+      aiAnalysis: aiAnalysis,
+      isFreeTier: isFreeTier,
       retakeOpensAt: DateTime.now().add(const Duration(days: 7)),
     );
   }

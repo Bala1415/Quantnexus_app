@@ -68,7 +68,41 @@ class RecruiterService {
       final list = (res.data as Map)['students'] as List<dynamic>? ?? [];
       return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
     } catch (_) {
-      // Spark-plan demo fallback when Cloud Functions are not deployed
+      // Spark-plan live Firestore query fallback (no phone/email exposed)
+      final firestoreResults = <Map<String, dynamic>>[];
+      try {
+        final profSnap = await FirebaseFirestore.instance.collection('student_profiles').get();
+        for (final doc in profSnap.docs) {
+          final p = doc.data();
+          if (p['hideFromRecruiterSearch'] == true) continue;
+          final suid = doc.id;
+          final uSnap = await FirebaseFirestore.instance.collection('users').doc(suid).get();
+          final u = uSnap.data() ?? {};
+          final studentTrack = (p['track'] as String? ?? 'Coding and APIs');
+          if (track != 'All' && !studentTrack.toLowerCase().contains(track.toLowerCase())) continue;
+
+          firestoreResults.add({
+            'uid': suid,
+            'name': u['name'] as String? ?? 'TaskPulse Fellow',
+            'college': u['collegeId'] as String? ?? 'Partner College',
+            'department': p['department'] as String? ?? 'Engineering',
+            'gradYear': u['gradYear'] as String? ?? '2026',
+            'city': u['city'] as String? ?? 'Chennai',
+            'track': studentTrack,
+            'skillScore': (p['skillScore'] as num?)?.toInt() ?? 80,
+            'verifiedHours': 12,
+            'projectCount': 1,
+            'ratingAvg': (p['ratingAvg'] as num?)?.toDouble() ?? 4.8,
+            'topSkills': [studentTrack],
+            'badges': const [],
+          });
+        }
+      } catch (_) {}
+
+      if (firestoreResults.isNotEmpty) {
+        return firestoreResults;
+      }
+
       const demoStudents = [
         {
           'uid': 'demo_stu_1',

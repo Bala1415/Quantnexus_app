@@ -12,6 +12,7 @@ class AppUser {
   final String? gradYear;
   final String? dob;
   final bool hasPassedSkillTrace;
+  final bool isPremium;
 
   const AppUser({
     required this.uid,
@@ -27,16 +28,18 @@ class AppUser {
     this.gradYear,
     this.dob,
     this.hasPassedSkillTrace = false,
+    this.isPremium = false,
   });
 
   bool get isOnboarded => role != 'unknown' && name != null && name!.isNotEmpty;
 
-  factory AppUser.fromMap(String uid, Map<String, dynamic>? data, {String? staffRoleClaim, bool hasPassedSkillTrace = false}) {
+  factory AppUser.fromMap(String uid, Map<String, dynamic>? data, {String? staffRoleClaim, bool hasPassedSkillTrace = false, bool isPremiumOverride = false}) {
     if (data == null) {
       return AppUser(
         uid: uid,
         staffRole: staffRoleClaim,
         hasPassedSkillTrace: hasPassedSkillTrace,
+        isPremium: isPremiumOverride,
       );
     }
     return AppUser(
@@ -53,6 +56,7 @@ class AppUser {
       gradYear: data['gradYear'] as String?,
       dob: data['dob'] as String?,
       hasPassedSkillTrace: hasPassedSkillTrace,
+      isPremium: isPremiumOverride || (data['studentPlan'] == 'premium'),
     );
   }
 

@@ -31,18 +31,20 @@ class _StudentOnboardingScreenState extends ConsumerState<StudentOnboardingScree
   @override
   void initState() {
     super.initState();
-    final user = ref.read(authServiceProvider).currentUser;
-    if (user != null) {
-      if (user.displayName != null && user.displayName!.isNotEmpty) {
-        _nameCtrl.text = user.displayName!;
+    try {
+      final user = ref.read(authServiceProvider).currentUser;
+      if (user != null) {
+        if (user.displayName != null && user.displayName!.isNotEmpty) {
+          _nameCtrl.text = user.displayName!;
+        }
+        if (user.email != null && user.email!.isNotEmpty) {
+          _emailCtrl.text = user.email!;
+        }
+        if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) {
+          _phoneCtrl.text = user.phoneNumber!.replaceAll('+91', '').trim();
+        }
       }
-      if (user.email != null && user.email!.isNotEmpty) {
-        _emailCtrl.text = user.email!;
-      }
-      if (user.phoneNumber != null && user.phoneNumber!.isNotEmpty) {
-        _phoneCtrl.text = user.phoneNumber!.replaceAll('+91', '').trim();
-      }
-    }
+    } catch (_) {}
   }
 
   @override

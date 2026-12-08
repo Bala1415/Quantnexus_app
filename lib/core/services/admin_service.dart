@@ -51,6 +51,56 @@ final adminRiskGigsProvider = StreamProvider.autoDispose<List<Map<String, dynami
       .handleError((_) => <Map<String, dynamic>>[]);
 });
 
+final adminAllGigsStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return FirebaseFirestore.instance
+      .collection('gigs')
+      .snapshots()
+      .asyncMap((snap) async {
+        final list = <Map<String, dynamic>>[];
+        for (final doc in snap.docs) {
+          final d = doc.data();
+          final suid = d['studentUid'] as String?;
+          String studentName = d['studentName'] as String? ?? '';
+          if (suid != null && suid.isNotEmpty && studentName.isEmpty) {
+            try {
+              final uDoc = await FirebaseFirestore.instance.collection('users').doc(suid).get();
+              studentName = uDoc.data()?['name'] as String? ?? suid;
+            } catch (_) {
+              studentName = suid;
+            }
+          }
+          list.add({'id': doc.id, 'resolvedStudentName': studentName, ...d});
+        }
+        return list;
+      })
+      .handleError((_) => <Map<String, dynamic>>[]);
+});
+
+final adminAllApplicationsStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return FirebaseFirestore.instance
+      .collection('applications')
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => {'id': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
+});
+
+final adminStaffUsersStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return FirebaseFirestore.instance
+      .collection('users')
+      .where('role', isEqualTo: 'admin')
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => {'uid': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
+});
+
+final adminStaffInvitesStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return FirebaseFirestore.instance
+      .collection('staff_invites')
+      .snapshots()
+      .map((snap) => snap.docs.map((d) => {'email': d.id, ...d.data()}).toList())
+      .handleError((_) => <Map<String, dynamic>>[]);
+});
+
 class AdminService {
   final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-south1');
 
@@ -91,7 +141,48 @@ class AdminService {
   }
 
   Future<void> setStaffRole(String uid, String staffRole) async {
-    await _functions.httpsCallable('setStaffRole').call({'uid': uid, 'staffRole': staffRole});
+    try {
+      await _functions.httpsCallable('setStaffRole').call({'uid': uid, 'staffRole': staffRole});
+    } catch (_) {
+      // Spark-plan direct Firestore fallback
+    }
+    await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      'role': 'admin',
+      'staffRole': staffRole,
+      'staffApproved': true,
+      'status': 'APPROVED',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> rejectStaffRequest(String uid) async {
+    await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      'role': 'rejected_staff',
+      'staffRole': FieldValue.delete(),
+      'staffApproved': false,
+      'status': 'REJECTED',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> inviteAdminByEmail(String email, String staffRole) async {
+    final cleanEmail = email.trim().toLowerCase();
+    await FirebaseFirestore.instance.collection('staff_invites').doc(cleanEmail).set({
+      'email': cleanEmail,
+      'staffRole': staffRole,
+      'status': 'ACTIVE',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    // Also update existing user doc if this email already registered
+    final existing = await FirebaseFirestore.instance
+        .collection('users')
+        .where('email', isEqualTo: cleanEmail)
+        .limit(1)
+        .get();
+    if (existing.docs.isNotEmpty) {
+      await setStaffRole(existing.docs.first.id, staffRole);
+    }
   }
 
   Future<String> exportStudentsCsv() async {

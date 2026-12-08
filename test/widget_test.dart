@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quantnexus/main.dart';
 import 'package:quantnexus/core/services/auth_service.dart';
@@ -8,7 +9,7 @@ import 'package:quantnexus/features/login/presentation/login_screen.dart';
 import 'package:quantnexus/features/onboarding/presentation/student_onboarding_screen.dart';
 
 void main() {
-  testWidgets('App renders Marketing Home with Top Bar and Header', (WidgetTester tester) async {
+  testWidgets('App starts on Sign in to TaskPulse when unauthenticated', (WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -20,30 +21,36 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('+91 89256 61217'), findsOneWidget);
-    expect(find.text('SIGN IN'), findsOneWidget);
+    expect(find.text('Sign in to TaskPulse'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 
-  testWidgets('Login screen displays role grid and mobile input', (WidgetTester tester) async {
+  testWidgets('Login screen displays Google Sign-In and role highlights', (WidgetTester tester) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, __) => const LoginScreen(initialRole: 'student'),
+        ),
+      ],
+    );
+
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: LoginScreen(initialRole: 'student'),
+      ProviderScope(
+        child: MaterialApp.router(
+          routerConfig: router,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in to TaskPulse'), findsOneWidget);
-    expect(find.text('I am a'), findsOneWidget);
-    expect(find.text('Student'), findsOneWidget);
-    expect(find.text('Company'), findsOneWidget);
-    expect(find.text('Recruiter'), findsOneWidget);
-    expect(find.text('QuantNexs staff'), findsOneWidget);
-    expect(find.text('Send OTP'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Students'), findsOneWidget);
+    expect(find.text('Companies'), findsOneWidget);
   });
 
-  testWidgets('Student onboarding displays required fields', (WidgetTester tester) async {
+  testWidgets('Student onboarding displays required profile fields', (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(
@@ -53,8 +60,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Student Profile Setup'), findsOneWidget);
     expect(find.text('Tell us about yourself'), findsOneWidget);
-    expect(find.text('Complete Onboarding'), findsOneWidget);
     expect(find.textContaining('Date of Birth'), findsOneWidget);
   });
 }

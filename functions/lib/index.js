@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.adminOperationsAction = exports.adminExportStudentsCsv = exports.adminGetDashboardStats = exports.exportPipelineCsv = exports.respondInterviewRequest = exports.managePipeline = exports.searchVerifiedStudents = exports.verifyCredentialCall = exports.verifyCredential = exports.revokeCredential = exports.approveCertificate = exports.checkCertificateEligibility = exports.onGigPaidIssueBadge = exports.generateTdsStatement = exports.nightlyReconcile = exports.refundGig = exports.processPaymentOutbox = exports.onGigApprovedCreateOutbox = exports.createStudentLinkedAccount = exports.razorpayWebhook = exports.createOrder = exports.decideDispute = exports.openDispute = exports.approveGigAndRelease = exports.requestRevision = exports.autoApproveCheckManual = exports.checkAutoApprovals = exports.runGate = exports.runPrecheck = exports.containsDisallowedContactInfo = exports.isQuietHours = exports.transitionGigState = exports.approveExtension = exports.requestExtension = exports.githubWebhook = exports.computeRiskManual = exports.computeRisk = exports.confirmGigAssignment = exports.acceptApplicant = exports.createCompanyGig = exports.scopeGig = exports.seedSampleGigs = exports.onGigFunded = exports.computeMatches = exports.finalizeAttempt = exports.scoreInterview = exports.reviewSkillTask = exports.scoreAptitude = exports.startAttempt = exports.setStaffRole = void 0;
-exports.deleteMyAccount = exports.downloadMyData = exports.recordDpdpConsent = exports.adminUpdatePlatformSettings = exports.adminSupportAction = exports.adminFinanceAction = exports.adminQualityAction = void 0;
+exports.askProjectDoubt = exports.analyzeSkillTraceAssessment = exports.deleteMyAccount = exports.downloadMyData = exports.recordDpdpConsent = exports.adminUpdatePlatformSettings = exports.adminSupportAction = exports.adminFinanceAction = exports.adminQualityAction = void 0;
 const functions = require("firebase-functions/v1");
 const admin = require("firebase-admin");
 const generative_ai_1 = require("@google/generative-ai");
@@ -620,4 +620,8 @@ var privacy_engine_1 = require("./privacy_engine");
 Object.defineProperty(exports, "recordDpdpConsent", { enumerable: true, get: function () { return privacy_engine_1.recordDpdpConsent; } });
 Object.defineProperty(exports, "downloadMyData", { enumerable: true, get: function () { return privacy_engine_1.downloadMyData; } });
 Object.defineProperty(exports, "deleteMyAccount", { enumerable: true, get: function () { return privacy_engine_1.deleteMyAccount; } });
+// AI Mentor, Test Analysis & Project Doubt Assistant exports
+var ai_mentor_engine_1 = require("./ai_mentor_engine");
+Object.defineProperty(exports, "analyzeSkillTraceAssessment", { enumerable: true, get: function () { return ai_mentor_engine_1.analyzeSkillTraceAssessment; } });
+Object.defineProperty(exports, "askProjectDoubt", { enumerable: true, get: function () { return ai_mentor_engine_1.askProjectDoubt; } });
 //# sourceMappingURL=index.js.map

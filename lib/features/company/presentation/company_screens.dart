@@ -804,34 +804,37 @@ class _CompanyPostScreenState extends ConsumerState<CompanyPostScreen> {
         const SizedBox(height: 16),
         ..._categories.map((cat) {
           final isSelected = _selectedCategory == cat['title'];
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isSelected ? AppColors.teal : AppColors.border,
-                width: isSelected ? 2 : 1,
-              ),
-            ),
-            child: ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: isSelected ? AppColors.lightBlue : const Color(0xFFF5F8FA),
-                  borderRadius: BorderRadius.circular(8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: isSelected ? AppColors.teal : AppColors.border,
+                  width: isSelected ? 2 : 1,
                 ),
-                child: Icon(cat['icon'] as IconData, color: isSelected ? AppColors.teal : const Color(0xFF4A5670)),
               ),
-              title: Text(cat['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-              subtitle: Text(cat['desc'] as String, style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670))),
-              trailing: isSelected ? const Icon(Icons.check_circle, color: AppColors.teal) : null,
-              onTap: () {
-                setState(() {
-                  _selectedCategory = cat['title'] as String;
-                  _currentStep = 2;
-                });
-              },
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.lightBlue : const Color(0xFFF5F8FA),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(cat['icon'] as IconData, color: isSelected ? AppColors.teal : const Color(0xFF4A5670)),
+                ),
+                title: Text(cat['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                subtitle: Text(cat['desc'] as String, style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670))),
+                trailing: isSelected ? const Icon(Icons.check_circle, color: AppColors.teal) : null,
+                onTap: () {
+                  setState(() {
+                    _selectedCategory = cat['title'] as String;
+                    _currentStep = 2;
+                  });
+                },
+              ),
             ),
           );
         }),
@@ -1046,21 +1049,24 @@ class _CompanyPostScreenState extends ConsumerState<CompanyPostScreen> {
         const SizedBox(height: 16),
 
         // NDA/IP-on-payment checkbox
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF5F8FA),
+        Material(
+          color: const Color(0xFFF5F8FA),
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
+            side: const BorderSide(color: AppColors.border),
           ),
-          child: CheckboxListTile(
-            value: _agreeToTerms,
-            onChanged: (val) => setState(() => _agreeToTerms = val ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'I agree to TaskPulse standard IP assignment upon escrow release and project NDA terms.',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0E2F5A)),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: CheckboxListTile(
+              value: _agreeToTerms,
+              onChanged: (val) => setState(() => _agreeToTerms = val ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'I agree to TaskPulse standard IP assignment upon escrow release and project NDA terms.',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF0E2F5A)),
+              ),
             ),
           ),
         ),

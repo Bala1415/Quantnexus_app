@@ -4,6 +4,7 @@ import '../../../core/theme.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/user_service.dart';
 import '../../../core/services/admin_service.dart';
+import 'admin_student_profile_screen.dart';
 
 class AdminHomeScreen extends ConsumerStatefulWidget {
   const AdminHomeScreen({super.key});
@@ -17,6 +18,7 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
   String? _activeRole;
   Map<String, dynamic>? _kpis;
   String _studentQuery = '';
+  String _studentStatusFilter = 'All';
   String? _opsOutcome;
 
   static const Map<String, String> _playbooks = {
@@ -654,11 +656,21 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
   }
 
   Widget _buildStudentsDirectory(bool canExport) {
-    final students = (ref.watch(adminStudentsStreamProvider).value ?? []).where((s) {
+    final allStudents = ref.watch(adminStudentsStreamProvider).value ?? [];
+    final students = allStudents.where((s) {
+      if (_studentStatusFilter == 'Passed' && s['hasPassedSkillTrace'] != true) return false;
+      if (_studentStatusFilter == 'Pending' && s['hasPassedSkillTrace'] == true) return false;
+      if (_studentStatusFilter == 'Premium' && s['isPremium'] != true) return false;
+
       if (_studentQuery.isEmpty) return true;
       final q = _studentQuery.toLowerCase();
       return (s['name']?.toString().toLowerCase().contains(q) ?? false) ||
-          (s['collegeId']?.toString().toLowerCase().contains(q) ?? false);
+          (s['collegeId']?.toString().toLowerCase().contains(q) ?? false) ||
+          (s['email']?.toString().toLowerCase().contains(q) ?? false) ||
+          (s['phone']?.toString().toLowerCase().contains(q) ?? false) ||
+          (s['track']?.toString().toLowerCase().contains(q) ?? false) ||
+          (s['department']?.toString().toLowerCase().contains(q) ?? false) ||
+          (s['uid']?.toString().toLowerCase().contains(q) ?? false);
     }).toList();
 
     return Container(
@@ -670,7 +682,12 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text('Registered Students', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
+              Expanded(
+                child: Text(
+                  'Registered Students (${students.length}/${allStudents.length})',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
+                ),
+              ),
               if (canExport)
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -690,22 +707,123 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
           TextField(
             onChanged: (v) => setState(() => _studentQuery = v),
             decoration: const InputDecoration(
-              hintText: 'Filter by name or college...',
+              hintText: 'Filter by name, college, track, email or phone...',
               prefixIcon: Icon(Icons.search),
               border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
           const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['All', 'Passed', 'Pending', 'Premium'].map((filter) {
+                final selected = _studentStatusFilter == filter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(filter, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : const Color(0xFF0E2F5A))),
+                    selected: selected,
+                    selectedColor: AppColors.teal,
+                    onSelected: (_) => setState(() => _studentStatusFilter = filter),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 10),
           if (students.isEmpty)
             const Text('No registered students found.', style: TextStyle(fontSize: 13, color: Color(0xFF4A5670)))
           else
-            ...students.take(20).map((s) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(s['name']?.toString() ?? 'Student', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: Text('${s['collegeId'] ?? '-'} · ${s['department'] ?? '-'} · ${s['gradYear'] ?? '-'}'),
-                  trailing: Text(s['kycStatus']?.toString() ?? 'PENDING', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.teal)),
-                )),
+            ...students.map((s) {
+              final uid = s['uid']?.toString() ?? '';
+              final passed = s['hasPassedSkillTrace'] == true;
+              final score = (s['skillScore'] as num?)?.toInt() ?? 0;
+              final track = s['track']?.toString() ?? 'Not Assessed';
+              final kyc = s['kycStatus']?.toString() ?? 'PENDING';
+              final hold = s['accountHold'] == true;
+
+              return Card(
+                elevation: 0,
+                margin: const EdgeInsets.only(bottom: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.border),
+                ),
+                child: ListTile(
+                  onTap: uid.isEmpty
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AdminStudentProfileScreen(
+                                studentUid: uid,
+                                initialStudent: s,
+                              ),
+                            ),
+                          );
+                        },
+                  leading: CircleAvatar(
+                    backgroundColor: passed ? AppColors.teal : const Color(0xFFE2E8F0),
+                    child: Text(
+                      ((s['name']?.toString() ?? 'S').isNotEmpty ? (s['name'].toString()[0].toUpperCase()) : 'S'),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: passed ? Colors.white : const Color(0xFF0E2F5A),
+                      ),
+                    ),
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s['name']?.toString() ?? 'Student',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0E2F5A)),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (hold)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(6)),
+                          child: const Text('HOLD', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF991B1B))),
+                        ),
+                    ],
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 2),
+                      Text(
+                        '${s['collegeId'] ?? '-'} · ${s['department'] ?? '-'} · ${s['gradYear'] ?? '-'}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            track,
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF0E2F5A)),
+                          ),
+                          Text(
+                            passed ? '· Score $score' : '· Unverified',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: passed ? AppColors.teal : const Color(0xFFD97706)),
+                          ),
+                          Text(
+                            '· KYC $kyc',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF4A5670)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  trailing: const Icon(Icons.chevron_right, color: Color(0xFF4A5670)),
+                ),
+              );
+            }),
         ],
       ),
     );

@@ -99,9 +99,9 @@ export const startAttempt = functions
       }
     }
 
-    // Select 3 questions for track
+    // Select up to 15 questions for track
     const trackQuestions = APTITUDE_BANK.filter(q => q.track === track);
-    const selected = trackQuestions.slice(0, 3);
+    const selected = trackQuestions.slice(0, 15);
 
     // Create attempt doc in Firestore
     const attemptRef = admin.firestore().collection('skilltrace_in_progress').doc();
@@ -135,7 +135,7 @@ export const startAttempt = functions
 
 /**
  * scoreAptitude(attemptId, answers)
- * - 40 * correct / 3, rounded
+ * - 40 * correct / totalQuestions, rounded
  */
 export const scoreAptitude = functions
   .region('asia-south1')
@@ -148,6 +148,9 @@ export const scoreAptitude = functions
       throw new functions.https.HttpsError('invalid-argument', 'attemptId and answers are required');
     }
 
+    const attemptSnap = await admin.firestore().collection('skilltrace_in_progress').doc(attemptId).get();
+    const questionIds = (attemptSnap.data()?.questionIds as string[] | undefined) ?? [];
+
     let correct = 0;
     for (const [qId, selectedIdx] of Object.entries(answers)) {
       const q = APTITUDE_BANK.find(item => item.id === qId);
@@ -156,7 +159,8 @@ export const scoreAptitude = functions
       }
     }
 
-    const aptitudePts = Math.round((40 * correct) / 3);
+    const totalQuestions = Math.max(1, questionIds.length || Object.keys(answers).length || 15);
+    const aptitudePts = Math.min(40, Math.round((40 * correct) / totalQuestions));
 
     await admin.firestore().collection('skilltrace_in_progress').doc(attemptId).set(
       {
@@ -167,7 +171,7 @@ export const scoreAptitude = functions
       { merge: true }
     );
 
-    return { aptitudePts, correct, totalQuestions: 3 };
+    return { aptitudePts, correct, totalQuestions };
   });
 
 /**

@@ -24,6 +24,9 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
 
   // Step 2: Aptitude answers (questionId -> selected index)
   final Map<String, int> _aptitudeAnswers = {};
+  static const int _quizDurationSeconds = 900; // 15 minutes
+  Timer? _quizTimer;
+  int _quizSecondsRemaining = _quizDurationSeconds;
 
   // Step 3: Skill task
   final TextEditingController _taskTextCtrl = TextEditingController();
@@ -120,18 +123,65 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
   void dispose() {
     _taskTextCtrl.dispose();
     _recordTimer?.cancel();
+    _quizTimer?.cancel();
     _audioRecorder?.dispose();
     super.dispose();
+  }
+
+  void _startQuizTimer({bool reset = true}) {
+    _quizTimer?.cancel();
+    if (reset) {
+      setState(() {
+        _quizSecondsRemaining = _quizDurationSeconds;
+      });
+    }
+    _quizTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_quizSecondsRemaining <= 1) {
+        timer.cancel();
+        setState(() {
+          _quizSecondsRemaining = 0;
+          if (_currentStep == 2) {
+            _currentStep = 3;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('15-minute quiz timer expired. Moving to Skill Task with your saved answers.'),
+            backgroundColor: Color(0xFFD97706),
+          ),
+        );
+      } else {
+        setState(() {
+          _quizSecondsRemaining--;
+        });
+      }
+    });
+  }
+
+  void _stopQuizTimer() {
+    _quizTimer?.cancel();
+  }
+
+  String _formatQuizTimer(int seconds) {
+    final mins = (seconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (seconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   // --- Step 1 Navigation ---
   Future<void> _proceedFromTrack() async {
     if (_selectedTrack == null) return;
     final res = await ref.read(skillTraceServiceProvider).startAttempt(_selectedTrack!);
+    if (!mounted) return;
     setState(() {
       _attemptId = res['attemptId'] as String?;
       _currentStep = 2;
     });
+    _startQuizTimer();
   }
 
   // --- Step 3: Get AI Analysis & Review ---
@@ -344,8 +394,14 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
         if (_showUpgradeChoice) {
           setState(() => _showUpgradeChoice = false);
         } else if (_currentStep > 1 && _currentStep < 5) {
+          if (_currentStep == 2) {
+            _stopQuizTimer();
+          } else if (_currentStep == 3 && _quizSecondsRemaining > 0) {
+            _startQuizTimer(reset: false);
+          }
           setState(() => _currentStep--);
         } else {
+          _stopQuizTimer();
           context.go('/student/home');
         }
       },
@@ -359,9 +415,62 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
         centerTitle: true,
         automaticallyImplyLeading: false,
         actions: [
+          if (_currentStep == 2)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: _quizSecondsRemaining <= 60
+                      ? const Color(0xFFFEE2E2)
+                      : _quizSecondsRemaining <= 180
+                          ? const Color(0xFFFEF3C7)
+                          : const Color(0xFFE6F4F4),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: _quizSecondsRemaining <= 60
+                        ? const Color(0xFFDC2626)
+                        : _quizSecondsRemaining <= 180
+                            ? const Color(0xFFD97706)
+                            : AppColors.teal,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.timer_outlined,
+                      size: 14,
+                      color: _quizSecondsRemaining <= 60
+                          ? const Color(0xFFDC2626)
+                          : _quizSecondsRemaining <= 180
+                              ? const Color(0xFFD97706)
+                              : AppColors.teal,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatQuizTimer(_quizSecondsRemaining),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: _quizSecondsRemaining <= 60
+                            ? const Color(0xFFDC2626)
+                            : _quizSecondsRemaining <= 180
+                                ? const Color(0xFFD97706)
+                                : const Color(0xFF0E2F5A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.close, color: Color(0xFF0E2F5A)),
-            onPressed: () => context.go('/student/home'),
+            onPressed: () {
+              _stopQuizTimer();
+              context.go('/student/home');
+            },
           ),
         ],
       ),
@@ -481,32 +590,35 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
         const SizedBox(height: 16),
         ..._tracks.map((t) {
           final isSelected = _selectedTrack == t['title'];
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
               color: isSelected ? AppColors.lightBlue : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isSelected ? AppColors.teal : AppColors.border,
-                width: isSelected ? 2 : 1,
-              ),
-            ),
-            child: ListTile(
-              onTap: () => setState(() => _selectedTrack = t['title']),
-              leading: Icon(
-                isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: isSelected ? AppColors.teal : const Color(0xFF4A5670),
-              ),
-              title: Text(
-                t['title']!,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: isSelected ? AppColors.teal : const Color(0xFF0E2F5A),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: isSelected ? AppColors.teal : AppColors.border,
+                  width: isSelected ? 2 : 1,
                 ),
               ),
-              subtitle: Text(
-                t['summary']!,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670)),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                onTap: () => setState(() => _selectedTrack = t['title']),
+                leading: Icon(
+                  isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: isSelected ? AppColors.teal : const Color(0xFF4A5670),
+                ),
+                title: Text(
+                  t['title']!,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: isSelected ? AppColors.teal : const Color(0xFF0E2F5A),
+                  ),
+                ),
+                subtitle: Text(
+                  t['summary']!,
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF4A5670)),
+                ),
               ),
             ),
           );
@@ -534,7 +646,20 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
     final questions = SkillTraceService.localTrackQuestions[_selectedTrack] ??
         SkillTraceService.localTrackQuestions['Coding and APIs']!;
 
-    final allAnswered = questions.every((q) => _aptitudeAnswers.containsKey(q.id));
+    final answeredCount = questions.where((q) => _aptitudeAnswers.containsKey(q.id)).length;
+    final allAnswered = answeredCount == questions.length;
+    final isUrgent = _quizSecondsRemaining <= 60;
+    final isWarning = _quizSecondsRemaining <= 180 && !isUrgent;
+    final timerColor = isUrgent
+        ? const Color(0xFFDC2626)
+        : isWarning
+            ? const Color(0xFFD97706)
+            : AppColors.teal;
+    final timerBg = isUrgent
+        ? const Color(0xFFFEE2E2)
+        : isWarning
+            ? const Color(0xFFFEF3C7)
+            : const Color(0xFFE6F4F4);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -544,9 +669,46 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A)),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Answer all 3 technical questions. Points: 40 × correct / 3, rounded.',
-          style: TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        Text(
+          'Answer all ${questions.length} technical questions within 15 minutes. Points: 40 × correct / ${questions.length}, rounded.',
+          style: const TextStyle(fontSize: 14, color: Color(0xFF4A5670)),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: timerBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: timerColor.withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.timer_outlined, color: timerColor, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Time Remaining: ${_formatQuizTimer(_quizSecondsRemaining)}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: isUrgent ? const Color(0xFF991B1B) : const Color(0xFF0E2F5A),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '$answeredCount / ${questions.length} answered',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: timerColor,
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
         ...questions.asMap().entries.map((entry) {
@@ -611,7 +773,12 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
         SizedBox(
           height: 48,
           child: ElevatedButton(
-            onPressed: allAnswered ? () => setState(() => _currentStep = 3) : null,
+            onPressed: allAnswered
+                ? () {
+                    _stopQuizTimer();
+                    setState(() => _currentStep = 3);
+                  }
+                : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.teal,
               foregroundColor: Colors.white,
@@ -1186,9 +1353,11 @@ class _SkillTraceScreenState extends ConsumerState<SkillTraceScreen> {
             height: 48,
             child: ElevatedButton.icon(
               onPressed: () {
+                _stopQuizTimer();
                 setState(() {
                   _currentStep = 1;
                   _aptitudeAnswers.clear();
+                  _quizSecondsRemaining = _quizDurationSeconds;
                   _taskTextCtrl.clear();
                   _taskScore = null;
                   _taskFeedback = null;

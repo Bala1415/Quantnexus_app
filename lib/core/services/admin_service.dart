@@ -7,8 +7,136 @@ final adminStudentsStreamProvider = StreamProvider.autoDispose<List<Map<String, 
       .collection('users')
       .where('role', isEqualTo: 'student')
       .snapshots()
-      .map((snap) => snap.docs.map((d) => {'uid': d.id, ...d.data()}).toList())
+      .asyncMap((snap) async {
+        final Map<String, Map<String, dynamic>> profileByUid = {};
+        try {
+          final profSnap = await FirebaseFirestore.instance.collection('student_profiles').get();
+          for (final pDoc in profSnap.docs) {
+            profileByUid[pDoc.id] = pDoc.data();
+          }
+        } catch (_) {}
+
+        final students = <Map<String, dynamic>>[];
+        final seenUids = <String>{};
+
+        for (final doc in snap.docs) {
+          seenUids.add(doc.id);
+          final u = doc.data();
+          final p = profileByUid[doc.id] ?? const <String, dynamic>{};
+          students.add({
+            ...p,
+            ...u,
+            'uid': doc.id,
+            'track': p['track'] ?? u['track'] ?? 'Not Assessed',
+            'skillScore': p['skillScore'] ?? u['skillScore'] ?? 0,
+            'level': p['level'] ?? 1,
+            'hasPassedSkillTrace':
+                (u['hasPassedSkillTrace'] == true) || (p['hasPassedSkillTrace'] == true),
+            'isPremium': u['studentPlan'] == 'premium',
+            'verifiedHours': p['verifiedHours'] ?? 0,
+            'ratingAvg': p['ratingAvg'] ?? 0.0,
+            'ratingCount': p['ratingCount'] ?? 0,
+            'onTimeRate': p['onTimeRate'] ?? 1.0,
+            'activeGigCount': p['activeGigCount'] ?? 0,
+          });
+        }
+
+        // Also surface any student_profiles record whose user doc was missing role='student'
+        for (final entry in profileByUid.entries) {
+          if (seenUids.contains(entry.key)) continue;
+          final p = entry.value;
+          students.add({
+            ...p,
+            'uid': entry.key,
+            'name': p['name'] ?? 'Student (${entry.key.substring(0, entry.key.length > 6 ? 6 : entry.key.length)})',
+            'track': p['track'] ?? 'Not Assessed',
+            'skillScore': p['skillScore'] ?? 0,
+            'level': p['level'] ?? 1,
+            'hasPassedSkillTrace': p['hasPassedSkillTrace'] == true,
+            'isPremium': false,
+            'verifiedHours': p['verifiedHours'] ?? 0,
+            'ratingAvg': p['ratingAvg'] ?? 0.0,
+            'ratingCount': p['ratingCount'] ?? 0,
+            'onTimeRate': p['onTimeRate'] ?? 1.0,
+            'activeGigCount': p['activeGigCount'] ?? 0,
+          });
+        }
+
+        students.sort((a, b) =>
+            (a['name']?.toString() ?? '').toLowerCase().compareTo((b['name']?.toString() ?? '').toLowerCase()));
+        return students;
+      })
       .handleError((_) => <Map<String, dynamic>>[]);
+});
+
+final adminStudentDetailProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, studentUid) async {
+  final fs = FirebaseFirestore.instance;
+  Map<String, dynamic> userData = {};
+  Map<String, dynamic> profileData = {};
+  List<Map<String, dynamic>> attempts = [];
+  List<Map<String, dynamic>> gigs = [];
+  List<Map<String, dynamic>> applications = [];
+  List<Map<String, dynamic>> credentials = [];
+
+  try {
+    final uDoc = await fs.collection('users').doc(studentUid).get();
+    if (uDoc.exists && uDoc.data() != null) userData = uDoc.data()!;
+  } catch (_) {}
+
+  try {
+    final pDoc = await fs.collection('student_profiles').doc(studentUid).get();
+    if (pDoc.exists && pDoc.data() != null) profileData = pDoc.data()!;
+  } catch (_) {}
+
+  try {
+    final attSnap = await fs.collection('skilltrace_attempts').where('uid', isEqualTo: studentUid).get();
+    attempts = attSnap.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+    attempts.sort((a, b) {
+      final at = a['createdAt'];
+      final bt = b['createdAt'];
+      if (at is Timestamp && bt is Timestamp) return bt.compareTo(at);
+      return 0;
+    });
+  } catch (_) {}
+
+  try {
+    final gigSnap = await fs.collection('gigs').where('studentUid', isEqualTo: studentUid).get();
+    gigs = gigSnap.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+  } catch (_) {}
+
+  try {
+    final appSnap = await fs.collection('applications').where('studentUid', isEqualTo: studentUid).get();
+    applications = appSnap.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+  } catch (_) {}
+
+  try {
+    final credSnap = await fs.collection('credentials').where('studentUid', isEqualTo: studentUid).get();
+    credentials = credSnap.docs.map((d) => {'id': d.id, ...d.data()}).toList();
+  } catch (_) {}
+
+  final merged = {
+    ...profileData,
+    ...userData,
+    'uid': studentUid,
+    'track': profileData['track'] ?? userData['track'] ?? 'Not Assessed',
+    'skillScore': profileData['skillScore'] ?? userData['skillScore'] ?? 0,
+    'level': profileData['level'] ?? 1,
+    'hasPassedSkillTrace': (userData['hasPassedSkillTrace'] == true) || (profileData['hasPassedSkillTrace'] == true),
+    'isPremium': userData['studentPlan'] == 'premium',
+    'verifiedHours': profileData['verifiedHours'] ?? 0,
+    'ratingAvg': profileData['ratingAvg'] ?? 0.0,
+    'ratingCount': profileData['ratingCount'] ?? 0,
+    'onTimeRate': profileData['onTimeRate'] ?? 1.0,
+    'activeGigCount': profileData['activeGigCount'] ?? 0,
+  };
+
+  return {
+    'student': merged,
+    'attempts': attempts,
+    'gigs': gigs,
+    'applications': applications,
+    'credentials': credentials,
+  };
 });
 
 final adminDisputesStreamProvider = StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
@@ -240,6 +368,27 @@ class AdminService {
       if (replyText != null) 'replyText': replyText,
       if (targetUid != null) 'targetUid': targetUid,
     });
+  }
+
+  Future<void> updateStudentAdminStatus(
+    String uid, {
+    String? kycStatus,
+    bool? accountHold,
+    String? holdReason,
+  }) async {
+    final updates = <String, dynamic>{
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (kycStatus != null) updates['kycStatus'] = kycStatus;
+    if (accountHold != null) {
+      updates['accountHold'] = accountHold;
+      if (accountHold && holdReason != null) {
+        updates['holdReason'] = holdReason;
+      } else if (!accountHold) {
+        updates['holdReason'] = FieldValue.delete();
+      }
+    }
+    await FirebaseFirestore.instance.collection('users').doc(uid).set(updates, SetOptions(merge: true));
   }
 
   Future<void> updateSettings(Map<String, dynamic> settings) async {

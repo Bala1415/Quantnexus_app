@@ -15,7 +15,8 @@ service cloud.firestore {
       return isAuthenticated() && (
         request.auth.token.staffRole != null ||
         request.auth.token.email == 'admin@quantnexs.com' ||
-        request.auth.token.email == 'admin@quantnexus.com'
+        request.auth.token.email == 'admin@quantnexus.com' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
       );
     }
 
@@ -64,7 +65,7 @@ service cloud.firestore {
     match /student_profiles/{uid} {
       allow read: if isOwner(uid) || isStaff() || isCompanyOrRecruiter();
       allow create: if isOwner(uid);
-      allow update: if isOwner(uid);
+      allow update: if isOwner(uid) || isStaff();
       allow delete: if false;
     }
 
@@ -122,12 +123,14 @@ service cloud.firestore {
 
     match /disputes/{disputeId} {
       allow read: if canReadGigs();
-      allow write: if false;
+      allow create, update: if isAuthenticated();
+      allow delete: if false;
     }
 
     match /reviews/{reviewId} {
       allow read: if isAuthenticated();
-      allow write: if false;
+      allow create, update: if isCompanyOrRecruiter() || isStaff();
+      allow delete: if false;
     }
 
     // Sprint 6: Daily checkins
@@ -147,7 +150,7 @@ service cloud.firestore {
     match /applications/{id} {
       allow read: if isAuthenticated() && (
         resource.data.studentUid == request.auth.uid ||
-        request.auth.token.staffRole != null ||
+        isStaff() ||
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'recruiter', 'admin']
       );
 
@@ -155,14 +158,15 @@ service cloud.firestore {
         && request.resource.data.studentUid == request.auth.uid
         && canReadGigs();
 
-      allow update, delete: if false;
+      allow update: if isCompanyOrRecruiter() || isStaff();
+      allow delete: if false;
     }
 
     // ledger/{id} - append-only, server-side only writes
     match /ledger/{id} {
       allow read: if isAuthenticated() && (
         resource.data.studentUid == request.auth.uid ||
-        request.auth.token.staffRole != null ||
+        isStaff() ||
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['company', 'admin']
       );
       allow write: if false;
@@ -172,14 +176,14 @@ service cloud.firestore {
     match /payouts/{id} {
       allow read: if isAuthenticated() && (
         resource.data.studentUid == request.auth.uid ||
-        request.auth.token.staffRole != null
+        isStaff()
       );
       allow write: if false;
     }
 
     // certificate_queue/{uid} - staff & owner read
     match /certificate_queue/{uid} {
-      allow read: if isOwner(uid) || (isAuthenticated() && request.auth.token.staffRole != null);
+      allow read: if isOwner(uid) || isStaff();
       allow write: if false;
     }
 
@@ -187,7 +191,7 @@ service cloud.firestore {
     match /recruiter_pipeline/{id} {
       allow read: if isAuthenticated() && (
         resource.data.recruiterUid == request.auth.uid ||
-        request.auth.token.staffRole != null
+        isStaff()
       );
       allow write: if false;
     }
@@ -196,7 +200,7 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (
         resource.data.studentUid == request.auth.uid ||
         resource.data.recruiterUid == request.auth.uid ||
-        request.auth.token.staffRole != null
+        isStaff()
       );
       allow write: if false;
     }
@@ -205,7 +209,7 @@ service cloud.firestore {
     match /tickets/{id} {
       allow read: if isAuthenticated() && (
         resource.data.studentUid == request.auth.uid ||
-        request.auth.token.staffRole != null
+        isStaff()
       );
       allow create: if isAuthenticated();
       allow update, delete: if false;
@@ -227,9 +231,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // skilltrace_attempts/{id} - read/create by student owner (functions also write server-side)
+    // skilltrace_attempts/{id} - read by student owner or staff; create by student owner
     match /skilltrace_attempts/{id} {
-      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow read: if isAuthenticated() && (resource.data.uid == request.auth.uid || isStaff());
       allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }

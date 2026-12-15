@@ -270,14 +270,16 @@ class StudentPassportWorkspaceScreen extends ConsumerWidget {
             const SizedBox(height: 20),
 
             // Privacy Toggles
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
+            Material(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
+                side: const BorderSide(color: AppColors.border),
               ),
-              child: Column(
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('Passport Privacy Settings', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0E2F5A))),
@@ -352,6 +354,7 @@ class StudentPassportWorkspaceScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ],
         ),
